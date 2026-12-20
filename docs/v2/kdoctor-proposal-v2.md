@@ -1,196 +1,199 @@
 # kdoctor ¬∑ Documento Maestro Revisado (V2) ‚Äî MobIAI Skill Addon
 
-> Extra√≠do del PDF "MobiAi Cli PoC Addon.pdf". La segunda revisi√≥n sustituye a la V1 en cuanto a arquitectura t√©cnica, manteniendo las reglas del cat√°logo original.
+> [!NOTE]
+> **Superseded by [ADR 0007](../architecture/decisions/0007-k2-fir-strategy.md).** kdoctor is implemented as a standalone Go CLI delegating semantic analysis to detekt/compose-rules + native Go detectors, not as a TypeScript/K2-FIR orchestrator. Kept for historical context only.
+
+> Extra√É¬≠do del PDF "MobiAi Cli PoC Addon.pdf". La segunda revisi√É¬≥n sustituye a la V1 en cuanto a arquitectura t√É¬©cnica, manteniendo las reglas del cat√É¬°logo original.
 
 ---
 
- Documento Maestro de DefiniciÛn:
+ Documento Maestro de Definici√≥n:
 
 kdoctor (Android/KMP Doctor AI Fix)
 
 Este documento define la arquitectura, fundamentos y hoja de ruta iterativa para el desarrollo
-de kdoctor, una herramienta de an·lisis est·tico y reparaciÛn autom·tica de cÛdigo potenciada
+de kdoctor, una herramienta de an√°lisis est√°tico y reparaci√≥n autom√°tica de c√≥digo potenciada
 por IA para el ecosistema Android, Kotlin Multiplatform (KMP) y Compose Multiplatform (CMP).
-El objetivo es construir un orquestador que eval˙e la salud del proyecto y delegue la resoluciÛn
-de problemas a un LLM (a travÈs de MobiAI), garantizando la seguridad del cÛdigo, el respeto
-por la arquitectura y la escalabilidad del an·lisis.
+El objetivo es construir un orquestador que eval√∫e la salud del proyecto y delegue la resoluci√≥n
+de problemas a un LLM (a trav√©s de MobiAI), garantizando la seguridad del c√≥digo, el respeto
+por la arquitectura y la escalabilidad del an√°lisis.
 
-1. Fundamentos ArquitectÛnicos: El Enfoque HÌbrido
+1. Fundamentos Arquitect√≥nicos: El Enfoque H√≠brido
 
 Para evitar cuellos de botella en el parseo y mantener la herramienta robusta frente a las
-actualizaciones de Kotlin, kdoctor se divide en dos capas con responsabilidades ˙nicas y estrictas:
+actualizaciones de Kotlin, kdoctor se divide en dos capas con responsabilidades √∫nicas y estrictas:
 
-    El Cerebro (Capa JVM - An·lisis Est·tico): Utiliza herramientas nativas del ecosistema
+    El Cerebro (Capa JVM - An√°lisis Est√°tico): Utiliza herramientas nativas del ecosistema
         (Detekt, Lint). Las reglas personalizadas se construyen sobre la API PSI (Program
         Structure Interface) de Kotlin. Esta capa lee el AST, detecta antipatrones, violaciones de
         SOLID y malos olores en Compose, y exporta los hallazgos.
 
-    El Orquestador (Capa TypeScript - CLI): Un ejecutable Node.js ·gil que gestiona el
+    El Orquestador (Capa TypeScript - CLI): Un ejecutable Node.js √°gil que gestiona el
         escaneo incremental (mediante hashes de archivos modificados en Git), lee los reportes
         XML/SARIF de la capa JVM, normaliza los datos, calcula el Health Score y estructura la
-        informaciÛn para la IA.
+        informaci√≥n para la IA.
 
-2. GestiÛn del Contexto para la IA (PrevenciÛn de
+2. Gesti√≥n del Contexto para la IA (Prevenci√≥n de
 
 Alucinaciones)
 
 Para que el LLM realice refactorizaciones complejas sin destruir la arquitectura ni perderse en
-archivos gigantes, kdoctor implementa tres tÈcnicas de inyecciÛn de contexto:
+archivos gigantes, kdoctor implementa tres t√©cnicas de inyecci√≥n de contexto:
 
-   1. Skeleton Context (ExtracciÛn de Esqueletos): El orquestador extrae y envÌa a la IA
-        ˙nicamente las firmas p˙blicas (contratos, interfaces, constructores) de las
-        dependencias del archivo infractor. Se oculta la lÛgica de implementaciÛn interna para
+   1. Skeleton Context (Extracci√≥n de Esqueletos): El orquestador extrae y env√≠a a la IA
+        √∫nicamente las firmas p√∫blicas (contratos, interfaces, constructores) de las
+        dependencias del archivo infractor. Se oculta la l√≥gica de implementaci√≥n interna para
         ahorrar tokens y enfocar a la IA en el contrato.
 
-   2. Boundary Constraints (Manifiesto de Arquitectura): Se inyecta din·micamente un
-        conjunto de reglas basadas en la estructura de mÛdulos (ej. "Est·s en commonMain, no
+   2. Boundary Constraints (Manifiesto de Arquitectura): Se inyecta din√°micamente un
+        conjunto de reglas basadas en la estructura de m√≥dulos (ej. "Est√°s en commonMain, no
         puedes usar dependencias de androidMain ni java.*").
 
-   3. Plan-and-Execute: Para problemas arquitectÛnicos (ej. un Composable masivo
-        acoplado a datos), se fuerza a la IA a devolver primero un plan de refactorizaciÛn. Solo
-        tras definir las interfaces y responsabilidades, se le pide la generaciÛn del cÛdigo.
+   3. Plan-and-Execute: Para problemas arquitect√≥nicos (ej. un Composable masivo
+        acoplado a datos), se fuerza a la IA a devolver primero un plan de refactorizaci√≥n. Solo
+        tras definir las interfaces y responsabilidades, se le pide la generaci√≥n del c√≥digo.
 
-3. Motor de EvaluaciÛn: Health Score Escalable
+3. Motor de Evaluaci√≥n: Health Score Escalable
 
-El Health Score abandona la deducciÛn lineal absoluta. Se calcula mediante una mÈtrica de
-densidad para ser justo tanto en micro-mÛdulos como en monolitos legacy:
+El Health Score abandona la deducci√≥n lineal absoluta. Se calcula mediante una m√©trica de
+densidad para ser justo tanto en micro-m√≥dulos como en monolitos legacy:
 
-    MÈtrica base: Issues per 1K Lines of Code (Issues/KLOC).
-    PonderaciÛn: Los errores de arquitectura (acoplamiento circular) y rendimiento crÌtico
-        en Compose (listas sin llaves, recomposiciones in˙tiles) tienen mayor peso que los avisos
+    M√©trica base: Issues per 1K Lines of Code (Issues/KLOC).
+    Ponderaci√≥n: Los errores de arquitectura (acoplamiento circular) y rendimiento cr√≠tico
+        en Compose (listas sin llaves, recomposiciones in√∫tiles) tienen mayor peso que los avisos
         de estilo.
-    Salida: Un porcentaje (0-100%) que representa la salud del cÛdigo analizado,
+    Salida: Un porcentaje (0-100%) que representa la salud del c√≥digo analizado,
         permitiendo establecer Quality Gates en CI/CD (ej. fallar si el score cae por debajo del
         85%).
 
-4. Circuito Cerrado de ValidaciÛn (Safe Auto-Fix)
+4. Circuito Cerrado de Validaci√≥n (Safe Auto-Fix)
 
-La IA no tiene la ˙ltima palabra. Antes de presentar un git diff al desarrollador, kdoctor implementa
+La IA no tiene la √∫ltima palabra. Antes de presentar un git diff al desarrollador, kdoctor implementa
 un TDD inverso:
 
    1. La IA propone y aplica el parche temporalmente.
-   2. kdoctor lanza en background la compilaciÛn incremental (./gradlew assembleDebug o el
+   2. kdoctor lanza en background la compilaci√≥n incremental (./gradlew assembleDebug o el
 
         target afectado).
-   3. Si el parche rompe la compilaciÛn o los tests afectados, el error del compilador se
+   3. Si el parche rompe la compilaci√≥n o los tests afectados, el error del compilador se
 
- inyecta de vuelta a la IA para que lo corrija (m·ximo 2 intentos).
+ inyecta de vuelta a la IA para que lo corrija (m√°ximo 2 intentos).
     Roadmap de Desarrollo Iterativo (Instrucciones
 
 para la IA)
 
-Esta secciÛn divide el proyecto en fases secuenciales. La IA debe utilizar estos pasos como un
+Esta secci√≥n divide el proyecto en fases secuenciales. La IA debe utilizar estos pasos como un
 backlog estricto, completando y validando cada bloque antes de avanzar al siguiente.
 
-Fase 1: El Orquestador Base y NormalizaciÛn (TypeScript)
+Fase 1: El Orquestador Base y Normalizaci√≥n (TypeScript)
 
 Objetivo: Crear el esqueleto del CLI y el contrato de datos.
-   1. InicializaciÛn: Configurar un proyecto Node.js/TypeScript con un binario CLI b·sico
-        usando librerÌas modernas de terminal (ej. clack/prompts, commander).
-   2. MÛdulo Runner: Crear un servicio que ejecute un comando de Gradle (ej. ./gradlew
+   1. Inicializaci√≥n: Configurar un proyecto Node.js/TypeScript con un binario CLI b√°sico
+        usando librer√≠as modernas de terminal (ej. clack/prompts, commander).
+   2. M√≥dulo Runner: Crear un servicio que ejecute un comando de Gradle (ej. ./gradlew
         detekt) en un proceso hijo (spawn).
-   3. Escaneo Incremental: Implementar la lÛgica para leer quÈ archivos han cambiado seg˙n
+   3. Escaneo Incremental: Implementar la l√≥gica para leer qu√© archivos han cambiado seg√∫n
         Git (git status o git diff) para pasar solo esos paths al Runner.
-   4. MÛdulo Adapter: Escribir el parser que toma la salida XML/SARIF de Detekt/Lint y la
+   4. M√≥dulo Adapter: Escribir el parser que toma la salida XML/SARIF de Detekt/Lint y la
         transforma en la interfaz Finding (JSON normalizado con id, file, line, message, severity).
 
-Fase 2: Motor de PuntuaciÛn (Health Score)
+Fase 2: Motor de Puntuaci√≥n (Health Score)
 
-Objetivo: Implementar la lÛgica matem·tica para evaluar la salud del cÛdigo.
-   1. Contador LOC: Crear un script ligero que cuente las lÌneas de cÛdigo totales
+Objetivo: Implementar la l√≥gica matem√°tica para evaluar la salud del c√≥digo.
+   1. Contador LOC: Crear un script ligero que cuente las l√≠neas de c√≥digo totales
         (excluyendo comentarios y blancos) de los archivos analizados.
-   2. Algoritmo de Densidad: Implementar la fÛrmula de Issues/KLOC ponderada por
+   2. Algoritmo de Densidad: Implementar la f√≥rmula de Issues/KLOC ponderada por
         severidad.
-   3. Reporter UI: DiseÒar la salida en la terminal. Mostrar el breakdown de severidades y el
-        Health Score final con un diseÒo visual claro.
+   3. Reporter UI: Dise√±ar la salida en la terminal. Mostrar el breakdown de severidades y el
+        Health Score final con un dise√±o visual claro.
 
-Fase 3: IntegraciÛn como Skill de MobiAI
+Fase 3: Integraci√≥n como Skill de MobiAI
 
-Objetivo: Conectar el orquestador con la infraestructura de ejecuciÛn de IA.
+Objetivo: Conectar el orquestador con la infraestructura de ejecuci√≥n de IA.
    1. Adaptador MobiAI: Exponer el comando kdoctor scan --json para que MobiAI lo consuma
         internamente.
 
-   2. Generador de Prompts: Desarrollar el mÛdulo que toma un Finding especÌfico y
+   2. Generador de Prompts: Desarrollar el m√≥dulo que toma un Finding espec√≠fico y
         construye el prompt base estructurado (Rol + Tarea + Archivo + Error).
 
-   3. InyecciÛn en Graph: Escribir la documentaciÛn de integraciÛn para que los hallazgos de
+   3. Inyecci√≥n en Graph: Escribir la documentaci√≥n de integraci√≥n para que los hallazgos de
         kdoctor se inyecten como anotaciones en el Graph de MobiAI.
 
-Fase 4: InyecciÛn de Contexto ArquitectÛnico
+Fase 4: Inyecci√≥n de Contexto Arquitect√≥nico
 
 Objetivo: Implementar los escudos contra alucinaciones del LLM.
-   1. Analizador de Manifiesto (Boundary Builder): Crear un mÛdulo que lea el
-        build.gradle.kts del mÛdulo analizado para determinar sus dependencias y establecer las
-        reglas restrictivas del prompt (ej. "MÛdulo Dominio: prohibido importar UI").
+   1. Analizador de Manifiesto (Boundary Builder): Crear un m√≥dulo que lea el
+        build.gradle.kts del m√≥dulo analizado para determinar sus dependencias y establecer las
+        reglas restrictivas del prompt (ej. "M√≥dulo Dominio: prohibido importar UI").
    2. Extractor de Esqueletos (Skeleton Parser): Utilizar una herramienta ligera (o
         expresiones regulares avanzadas como PoC) para extraer firmas de funciones e
-        interfaces de los archivos importados por el cÛdigo infractor, adjunt·ndolas al prompt.
+        interfaces de los archivos importados por el c√≥digo infractor, adjunt√°ndolas al prompt.
 
-Fase 5: Circuito Cerrado de ValidaciÛn (Safe Fix)
+Fase 5: Circuito Cerrado de Validaci√≥n (Safe Fix)
 
 Objetivo: Garantizar que los cambios de la IA compilan.
-   1. Gestor de Estados (Sandbox): Crear un mecanismo que aplique el cÛdigo de la IA en
+   1. Gestor de Estados (Sandbox): Crear un mecanismo que aplique el c√≥digo de la IA en
         memoria o en un stash temporal.
-   2. Bucle de CompilaciÛn: Ejecutar el target de Gradle afectado.
+   2. Bucle de Compilaci√≥n: Ejecutar el target de Gradle afectado.
    3. Feedback Loop: Si falla, capturar el stderr, anexarlo al prompt y reenviarlo a MobiAI. Si
         acierta, aplicar el parche al sistema de archivos real y generar el git diff.
 
 Fase 6: Reglas Nativas (Capa JVM)
 
-Objetivo: Desarrollar las reglas especÌficas de Android/KMP que detectan los antipatrones.
-   1. Setup Detekt Custom Rules: Configurar un mÛdulo Kotlin JVM dedicado a empaquetar
+Objetivo: Desarrollar las reglas espec√≠ficas de Android/KMP que detectan los antipatrones.
+   1. Setup Detekt Custom Rules: Configurar un m√≥dulo Kotlin JVM dedicado a empaquetar
         reglas personalizadas de Detekt.
    2. Reglas de Compose: Implementar reglas basadas en PSI para detectar (ej.) estado sin
         remember o modificadores inestables.
-   3. Reglas de Corrutinas: Detectar inyecciÛn de Dispatchers hardcodeados o scopes no
+   3. Reglas de Corrutinas: Detectar inyecci√≥n de Dispatchers hardcodeados o scopes no
         estructurados.
-   4. DistribuciÛn: Asegurar que el CLI Typescript sepa cÛmo inyectar el .jar de estas reglas
+   4. Distribuci√≥n: Asegurar que el CLI Typescript sepa c√≥mo inyectar el .jar de estas reglas
         custom al ejecutar la tarea de Gradle en el proyecto destino.
         
         
         Segunda revision de la propuesta (VER CON DETENIMIENTO):
 
    
-             Documento Maestro de DefiniciÛn Revisado: kdoctor (Android/KMP Doctor AI Fix)
+             Documento Maestro de Definici√≥n Revisado: kdoctor (Android/KMP Doctor AI Fix)
 
-VisiÛn General: kdoctor es un motor de an·lisis est·tico nativo y un orquestador de
-       refactorizaciÛn agentiva para Kotlin Multiplatform (KMP) y Compose
+Visi√≥n General: kdoctor es un motor de an√°lisis est√°tico nativo y un orquestador de
+       refactorizaci√≥n agentiva para Kotlin Multiplatform (KMP) y Compose
        Multiplatform (CMP). A diferencia de los linters tradicionales, kdoctor no solo calcula
-       un Health Score del proyecto, sino que utiliza una arquitectura hÌbrida
-       ultrarr·pida, reglas basadas en el nuevo compilador de Kotlin (K2) e integraciÛn
-       sem·ntica profunda con MobiAI Graph para delegar arreglos a modelos de IA
-       utilizando estrategias de prompting validadas cientÌficamente.
+       un Health Score del proyecto, sino que utiliza una arquitectura h√≠brida
+       ultrarr√°pida, reglas basadas en el nuevo compilador de Kotlin (K2) e integraci√≥n
+       sem√°ntica profunda con MobiAI Graph para delegar arreglos a modelos de IA
+       utilizando estrategias de prompting validadas cient√≠ficamente.
 
-1. Arquitectura de IngestiÛn HÌbrida (El fin del cuello de botella)
+1. Arquitectura de Ingesti√≥n H√≠brida (El fin del cuello de botella)
 
-Para evitar los tiempos muertos que supondrÌa invocar tareas de Gradle desde un
-       entorno Node.js, kdoctor adopta un enfoque hÌbrido, desarrollando su n˙cleo CLI en
-       Go, aline·ndose con el ecosistema de MobiAI.
+Para evitar los tiempos muertos que supondr√≠a invocar tareas de Gradle desde un
+       entorno Node.js, kdoctor adopta un enfoque h√≠brido, desarrollando su n√∫cleo CLI en
+       Go, aline√°ndose con el ecosistema de MobiAI.
 
-El an·lisis se divide en dos fases:
-     Pase R·pido (Motor Sint·ctico Local): Un esc·ner ultrarr·pido en Go que
-         procesa el cÛdigo lÌnea por lÌnea mediante expresiones regulares optimizadas
-         (reutilizando la tecnologÌa de MobiAI Graph). Es capaz de escanear archivos en
-         milisegundos para detectar antipatrones estructurales b·sicos en Compose (ej.
+El an√°lisis se divide en dos fases:
+     Pase R√°pido (Motor Sint√°ctico Local): Un esc√°ner ultrarr√°pido en Go que
+         procesa el c√≥digo l√≠nea por l√≠nea mediante expresiones regulares optimizadas
+         (reutilizando la tecnolog√≠a de MobiAI Graph). Es capaz de escanear archivos en
+         milisegundos para detectar antipatrones estructurales b√°sicos en Compose (ej.
          estado mutable sin bloque remember).
-     Pase Profundo (Puente de IngestiÛn Diferida): Para an·lisis que requieren
-         resoluciÛn de tipos compleja, kdoctor delega la ejecuciÛn a un proceso en
-         background de Detekt/Lint a travÈs de Gradle, y luego parsea eficientemente el
-         reporte generado en formato est·ndar JSON o SARIF. Este reporte se une al del
-         pase r·pido para conformar el Health Score unificado.
+     Pase Profundo (Puente de Ingesti√≥n Diferida): Para an√°lisis que requieren
+         resoluci√≥n de tipos compleja, kdoctor delega la ejecuci√≥n a un proceso en
+         background de Detekt/Lint a trav√©s de Gradle, y luego parsea eficientemente el
+         reporte generado en formato est√°ndar JSON o SARIF. Este reporte se une al del
+         pase r√°pido para conformar el Health Score unificado.
 
 2. Motor de Reglas K2 (FIR) y Sinergia Comunitaria
 
-En lugar de basarnos en la API PSI (que quedar· obsoleta o marginada) o reescribir
-       docenas de reglas desde cero, el an·lisis profundo de kdoctor aprovecha:
+En lugar de basarnos en la API PSI (que quedar√° obsoleta o marginada) o reescribir
+       docenas de reglas desde cero, el an√°lisis profundo de kdoctor aprovecha:
 
      Frontend Compiler Plugins (K2): Las reglas personalizadas complejas de kdoctor
-         se construir·n como extensiones del frontend del compilador Kotlin K2,
-         enganch·ndose nativamente mediante FirAdditionalCheckersExtension.
+         se construir√°n como extensiones del frontend del compilador Kotlin K2,
+         enganch√°ndose nativamente mediante FirAdditionalCheckersExtension.
          Esto permite interceptar los nodos de sintaxis abstracta (AST) directamente
-         durante la compilaciÛn oficial de JetBrains.
+         durante la compilaci√≥n oficial de JetBrains.
 
-     Empaquetado de Reglas Comunitarias: kdoctor se nutrir· de configuraciones ya
+     Empaquetado de Reglas Comunitarias: kdoctor se nutrir√° de configuraciones ya
          probadas por la comunidad, como el paquete detekt-rules-compose de
          appKODE (para atrapar errores comunes como ReusedModifierInstance o
          ModifierHeightWithText), enfocando el valor de kdoctor en puntuar y reparar,
@@ -198,85 +201,85 @@ En lugar de basarnos en la API PSI (que quedar· obsoleta o marginada) o reescrib
 
 3. Estrategia de IA: Prompts de Calidad vs. "Safe Auto-Fix"
 
-El circuito de retroalimentaciÛn propuesto originalmente (donde la IA compilaba
-       iterativamente el cÛdigo) ha sido rediseÒado bas·ndose en estudios empÌricos
-       sobre la calidad de cÛdigo generado por LLMs.
+El circuito de retroalimentaci√≥n propuesto originalmente (donde la IA compilaba
+       iterativamente el c√≥digo) ha sido redise√±ado bas√°ndose en estudios emp√≠ricos
+       sobre la calidad de c√≥digo generado por LLMs.
 
      Evitar RCI (Recursive Criticism and Improvement): Se ha demostrado que las
     estrategias donde el LLM itera y critica recursivamente sus propios errores en
-    bucle tienden a degradar la calidad del cÛdigo, aumentando la verbosidad
+    bucle tienden a degradar la calidad del c√≥digo, aumentando la verbosidad
     excesiva, introduciendo refactorizaciones alucinadas y rompiendo el formato.
- Quality-Focused Prompting: En su lugar, el puente de IA de kdoctor utilizar·
+ Quality-Focused Prompting: En su lugar, el puente de IA de kdoctor utilizar√°
     estrategias Quality-Focused (Prompts Centrados en Calidad) de un solo paso.
-    AÒadir directivas estrictas de calidad en un prompt simple reduce la densidad
-    de los "malos olores" de cÛdigo entre un 7% y un 15% sin los peligros de la
-    alucinaciÛn recursiva.
- La Brecha Sintaxis-LÛgica: Como los LLMs suelen generar cÛdigo
-    sint·cticamente v·lido (98%) pero lÛgicamente deficiente (alucinando variables
-    o colisionando namespaces), kdoctor bloquear· cambios que no superen su
-    validaciÛn estructural.
+    A√±adir directivas estrictas de calidad en un prompt simple reduce la densidad
+    de los "malos olores" de c√≥digo entre un 7% y un 15% sin los peligros de la
+    alucinaci√≥n recursiva.
+ La Brecha Sintaxis-L√≥gica: Como los LLMs suelen generar c√≥digo
+    sint√°cticamente v√°lido (98%) pero l√≥gicamente deficiente (alucinando variables
+    o colisionando namespaces), kdoctor bloquear√° cambios que no superen su
+    validaci√≥n estructural.
 
-4. IntegraciÛn Profunda con MobiAI Graph (PrevenciÛn de Alucinaciones)
+4. Integraci√≥n Profunda con MobiAI Graph (Prevenci√≥n de Alucinaciones)
 
 En vez de parsear manifiestos de arquitectura desde build.gradle.kts, kdoctor se
        sincroniza con MobiAI Graph.
 
-     Cuando la IA recibe la instrucciÛn de arreglar un problema complejo (ej.
-         clean-boundary-leak), interroga autom·ticamente al Ìndice local
+     Cuando la IA recibe la instrucci√≥n de arreglar un problema complejo (ej.
+         clean-boundary-leak), interroga autom√°ticamente al √≠ndice local
          regenerable de Graph.
 
      Esto le permite al agente IA (como Claude Code o Cursor) recibir en
          milisegundos una lista clasificada de los 10 archivos relevantes que tocan esa
-         dependencia, reduciendo dr·sticamente el consumo de tokens y evitando
+         dependencia, reduciendo dr√°sticamente el consumo de tokens y evitando
          modificaciones a ciegas.
 
 5. Sinergia CI/CD: Flujo de Trabajo en Pull Requests
 
-La verdadera adopciÛn requiere ser invisible pero ˙til en IntegraciÛn Continua.
+La verdadera adopci√≥n requiere ser invisible pero √∫til en Integraci√≥n Continua.
        Inspirado en herramientas como react-doctor:
 
-     GitHub Actions / GitLab CI Nativas: kdoctor proveer· acciones oficiales que
+     GitHub Actions / GitLab CI Nativas: kdoctor proveer√° acciones oficiales que
          comentan directamente sobre las Pull Requests.
 
-     LÌneas Base (Baselines) Incrementales: Para que los proyectos Legacy puedan
-         adoptar kdoctor sin bloquear todas las compilaciones, el CLI generar· archivos de
-         baseline. El sistema --diff main asegurar· que el Health Score solo castigue
-         o requiera reparaciÛn para los code smells nuevos introducidos en el commit
-         actual, ignorando pacÌficamente la deuda tÈcnica histÛrica.
+     L√≠neas Base (Baselines) Incrementales: Para que los proyectos Legacy puedan
+         adoptar kdoctor sin bloquear todas las compilaciones, el CLI generar√° archivos de
+         baseline. El sistema --diff main asegurar√° que el Health Score solo castigue
+         o requiera reparaci√≥n para los code smells nuevos introducidos en el commit
+         actual, ignorando pac√≠ficamente la deuda t√©cnica hist√≥rica.
 
  Roadmap de Desarrollo Modificado (Fases)
 
-Fas  Hito                                  Entregables TÈcnicos
+Fas  Hito                                  Entregables T√©cnicos
 
 e
-Fas    Motor Sint·ctico   CLI en Go con expresiones regulares para escanear
-    e      Local (Go)         Composables simples (b˙squeda de faltas de
+Fas    Motor Sint√°ctico   CLI en Go con expresiones regulares para escanear
+    e      Local (Go)         Composables simples (b√∫squeda de faltas de
     1                         remember o state hoisting) en
                               milisegundos.
 Fas    Puente de
-    e      IngestiÛn y    Comando Cobra CLI (kdoctor scan). Lanzamiento de
+    e      Ingesti√≥n y    Comando Cobra CLI (kdoctor scan). Lanzamiento de
     2      Reportes           Detekt en background, parseo del archivo SARIF
-                              generado y unificaciÛn en un Health Score.
+                              generado y unificaci√≥n en un Health Score.
 
-Fas    IntegraciÛn        ImplementaciÛn de kdoctor scan --diff main
-    e      CI/CD y            para GitHub Actions, gestiÛn de lÌneas base
+Fas    Integraci√≥n        Implementaci√≥n de kdoctor scan --diff main
+    e      CI/CD y            para GitHub Actions, gesti√≥n de l√≠neas base
     3      Baselines          (baseline.xml) y inline comments en las PR.
 
-Fas    Motor de           CreaciÛn del archivo SKILL.md para empaquetar
+Fas    Motor de           Creaci√≥n del archivo SKILL.md para empaquetar
     e      Refactorizaci      kdoctor como habilidad de MobiAI. Prompts
-    4      Ûn Agentiva        Quality-Focused conectados a MobiAI Graph
+    4      √≥n Agentiva        Quality-Focused conectados a MobiAI Graph
                               para arreglos locales.
 
 Fas    Checkers           Desarrollo de plugins del compilador Kotlin usando
     e      Avanzados K2       FirAdditionalCheckersExtension para
-    5                         reglas arquitectÛnicas precisas a prueba de
+    5                         reglas arquitect√≥nicas precisas a prueba de
                               futuro.
 
-øQuÈ logramos con estas correcciones? Al pasarnos a Go, evitamos la lentitud de
+¬øQu√© logramos con estas correcciones? Al pasarnos a Go, evitamos la lentitud de
        Node.js. Al utilizar MobiAI Graph, evitamos reinventar parsers de dependencias.
-       Al aplicar promting Quality-Focused, nos protegemos contra el cÛdigo
+       Al aplicar promting Quality-Focused, nos protegemos contra el c√≥digo
        defectuoso de las iteraciones IA. Y al usar extensiones FIR de K2, garantizamos
-       que la herramienta sobreviva a la prÛxima dÈcada del ecosistema Kotlin.
+       que la herramienta sobreviva a la pr√≥xima d√©cada del ecosistema Kotlin.
 
    5.
 

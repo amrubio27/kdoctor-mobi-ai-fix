@@ -16,6 +16,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > fecha, que es lo que hace el *latest* de GitHub y por tanto `install.sh` e
 > `install.ps1`— coinciden otra vez. A partir de aquí, semver normal.
 
+## [v1.2.0] — 2026-12-20
+
+### Added
+- **11 new native Kotlin / Android 17 / KMP / CMP detectors** (75 live rules total: 31 native + 44 via detekt/compose-rules):
+  - `kmp`: `kmp-platform-api-leak`, `kmp-expect-actual-mutable-state`, `kmp-coroutines-supervisor-in-common`
+  - `lifecycle`: `lifecycle-collect-as-state-missing`, `lifecycle-context-leak`
+  - `memory`: `mem-static-context`, `mem-coroutine-job-leak`
+  - `accessibility`: `a11y-content-description`
+  - `compose-performance`: `compose-derived-state-unremembered`, `compose-launcheffect-unit-key`
+  - `coroutines`: `coroutine-naked-try-catch-in-flow`
+- **Honest degraded/partial scan reporting**: `degraded`, `degradedReason`, `rulesEvaluated`, and `rulesTotal` on `types.Report`, propagated to JSON, console, Markdown, HTML, SARIF (`run.properties`), and React dashboard.
+- **`--allow-partial` flag** on `kdoctor scan`: `--fail-below` now refuses to pass a degraded scan unless explicitly opted in.
+- **Detekt 2.x opt-in support**: auto-selects `dev.detekt` Maven base URL for `2.x`, switches `common` → `common-detekt` for compose-rules `>=0.4.23`, warns when checksum verification is skipped, and aliases renamed detekt 2.x rules in `rulemap`.
+
+### Changed
+- **Standalone-first positioning** across CLI help, README, `SKILL.md`, and landing page (optional MobiAI Graph integration preserved).
+- **Clean Architecture & SOLID refactor**:
+  - Added `internal/core/scanner` shared scan use case used by both `scan` and `fix`.
+  - Added `internal/mobiai/exporter.go` for MobiAI JSONL export and optional upload.
+  - Split monolithic `internal/core/rules/rules.go` into cohesive domain files with unified `stripKotlin`, O(log L) `lineIndex`, precompiled regexes, `detectorRegistry`, and bounded parallel file scanning.
+  - Updated `go.mod` to Go 1.23 and removed unused `internal/cli/helpers.go`.
+- **Minimalist UI overhaul** across console reporter (visual score bar, severity-ordered clusters), self-contained HTML report (zinc/obsidian + light/dark toggle, SVG progress ring, search & click-to-copy), React dashboard (load sample report, pill filters, degraded banner), and `docs/website/index.html`.
+- Updated Strong Skipping guidance in `compose-unstable-params`, `compose-recomposition-optimizer`, `remediation.Instructions`, and `kdoctor init` skill template.
+
+### Fixed
+- `KDOCTOR_DETEKT_JAR` now takes precedence over `PATH` and Gradle in `detektrunner.Resolve`.
+- Compose-rules provisioning errors are no longer silently discarded in `detektrunner.Run`.
+- Added 5s timeouts to Java and detekt version probes to prevent hung launchers from stalling scans/tests.
+- Console and Markdown reporters no longer claim "No issues found" when a scan was partial.
+
 ## [v1.1.0] — 2026-09-22
 
 ### Fixed — el Health Score no medía lo que decía medir

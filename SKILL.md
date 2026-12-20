@@ -1,88 +1,56 @@
 ---
 name: kdoctor
-description: "Use when the user wants to audit, review or measure the health of an Android / Kotlin Multiplatform / Compose Multiplatform codebase: Health Score 0-100, antipatterns in Compose, coroutines, lifecycle, architecture and security, with file:line findings. Pre-flight checks that the `kdoctor` binary is on PATH; if not, suggests the install one-liner without running it."
+description: "Use when the user wants to audit, review or measure the health of an Android / Kotlin Multiplatform / Compose Multiplatform codebase: Health Score 0-100, antipatterns in Compose, KMP commonMain, coroutines, lifecycle, memory, accessibility, architecture and security, with file:line findings. Standalone Go CLI with optional MobiAI integration."
 license: MIT
 compatibility: [claude-code, cursor, copilot, codex, gemini]
 platforms: [android, kmp]
 ---
 
-# kdoctor — Android / KMP / Compose health audit
+# kdoctor — Standalone Android / KMP / Compose health audit
 
-Static analysis that produces a **reproducible number** and **findings with file, line and column**, so an agent can act on them instead of guessing. Complements guidance skills: they say how to write code, kdoctor measures what is already written.
-
-## When to invoke this skill
-
-- "audita mi proyecto", "¿cómo está de salud este código?", "pásale el doctor"
-- "encuentra antipatrones de Compose / corrutinas / arquitectura"
-- Before a release or a PR review, to see what regressed.
-- After a refactor, to compare the score against the previous run.
-- When the user wants a shareable report (HTML or Markdown) of code quality.
-
-**Skip** when the user asks how to *write* something (that is a guidance skill), when the question is about a single known file, or when they want a build/test run rather than static analysis.
+Static analysis CLI (single Go binary) producing a **reproducible Health Score (0-100)**, honest coverage metadata, and **findings with file, line and column**. Works completely standalone; optionally integrates with MobiAI Graph.
 
 ## Pre-flight
 
-Check **once** per conversation, not before every command:
+Check **once** per conversation:
 
 1. Verify `kdoctor` is on PATH (`kdoctor --version`).
-2. If it is **not** installed, tell the user once and stop:
-   > "No encuentro `kdoctor`. Podés instalarlo con:
-   > `irm https://raw.githubusercontent.com/amrubio27/kdoctor-mobi-ai-fix/main/install.ps1 | iex` (Windows)
-   > `curl -fsSL https://raw.githubusercontent.com/amrubio27/kdoctor-mobi-ai-fix/main/install.sh | sh` (macOS/Linux)"
-
-   Do **not** install it yourself. Wait for explicit confirmation.
-3. The first scan downloads detekt (~50 MB) into `~/.kdoctor/tools/` and needs a **JDK 11-21**. Mention this once if the scan is slow to start. `kdoctor doctor` reports what is missing.
+2. If not installed, suggest once without running it:
+   - Windows: `irm https://raw.githubusercontent.com/amrubio27/kdoctor-mobi-ai-fix/main/install.ps1 | iex`
+   - macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/amrubio27/kdoctor-mobi-ai-fix/main/install.sh | sh`
+3. First scan downloads `detekt` (~50 MB) into `~/.kdoctor/tools/` and needs **JDK 11-21**. The 31 native Go detectors run without a JVM. Run `kdoctor doctor` to diagnose setup.
 
 ## Commands
 
-### `kdoctor scan`
-
 ```bash
-kdoctor scan                      # console summary
-kdoctor scan --json               # structured, for agents (schema v3)
-kdoctor scan --summary            # score + top clusters only
-kdoctor scan --diff main          # only findings in what changed vs main
-kdoctor scan --html               # self-contained report to share
-kdoctor scan --sarif              # GitHub Code Scanning
-kdoctor scan --fail-below 80      # non-zero exit for CI
+kdoctor scan                      # minimalist console report
+kdoctor scan --json               # structured JSON schema v3 (for agents)
+kdoctor scan --summary            # score + top clusters
+kdoctor scan --diff main          # only findings on changed lines vs main
+kdoctor scan --html               # self-contained HTML report (light/dark)
+kdoctor scan --md                 # Markdown report
+kdoctor scan --sarif              # SARIF 2.1.0 (GitHub Code Scanning)
+kdoctor scan --fail-below 80      # fails if score < 80 OR scan is partial
+kdoctor scan --allow-partial      # allow --fail-below on a degraded scan
+kdoctor fix --json                # remediation plan (exact replaceFrom..replaceTo)
+kdoctor fix --validate Foo.kt     # structural delimiter sanity check after edits
+kdoctor doctor                    # Java, detekt, Gradle, and rule coverage
 ```
 
-Prefer `--json` when you are going to act on the results, and `--diff main` when reviewing a change: it keeps the agent focused on what the user just wrote instead of the whole backlog.
+## Interpreting partial scans
 
-Findings carry `id`, `cluster`, `severity`, `file`, `line`, `column`, `message` and usually a `fixHint`. Clusters: `architecture`, `compose-performance`, `coroutines`, `lifecycle`, `security`, `testing`, `error-handling`, `naming`, `complexity`, `dead-code`, `magic-numbers`, `formatting`, `clean-code`, `kmp`, `memory`, `accessibility`.
-
-A **partial scan** warning on stderr means detekt could not run, so only the native rules were evaluated. The message says why and how to fix it — relay it to the user rather than presenting the score as complete.
-
-### `kdoctor init`
-
-Generates `kdoctor.config.yaml` and a `detekt.yml` tuned for the stack. Run it when the user wants to customise severities or excludes. Use `--force` to overwrite.
-
-```bash
-kdoctor init --type=cmp     # android | kmp | cmp
-```
-
-### `kdoctor doctor`
-
-Reports the environment: Java, detekt, Gradle, and how many rules the next scan will actually evaluate. Use it when a scan came back partial.
-
-### `kdoctor-mcp`
-
-An MCP stdio server exposing `kdoctor_scan`, `kdoctor_rules`, `kdoctor_init`, `kdoctor_doctor` and `kdoctor_fix_suggest`. Configure it with `KDOCTOR_BIN` pointing at the `kdoctor` binary.
+If `degraded: true` (JSON) or `! Partial scan` (console/stderr), report the missing coverage (`rulesEvaluated`/`rulesTotal` and `degradedReason`) clearly to the user. Never claim a project is clean after a partial scan.
 
 ## Recommended flow
 
-1. If MobiAI Graph is available, narrow the blast radius first:
-   `mobiai graph context "audit module app"` — then scan only what matters.
-2. `kdoctor scan --diff main --json`
-3. Parse `findings[]`, order by severity, and group by cluster. Lead with `security` and `architecture`: those are weighted highest and are the ones that bite later.
-4. Fix, then re-scan and show the **delta** in score. A number that moves is more convincing than a number that is merely low.
+1. Run `kdoctor scan --diff main --json` (or `kdoctor scan --json` for a full audit).
+2. Group findings by severity and cluster; lead with `security`, `kmp`, `lifecycle`, `memory`, and `architecture`.
+3. Apply fixes (kdoctor never edits source files), verify with `kdoctor fix --validate <files>`, then re-scan and report the score delta.
 
-## Reading the score
+## Optional MobiAI integration
 
-The Health Score is 0-100, penalised by severity and cluster weight, normalised by KLOC so a large project is not punished for being large. Security and architecture errors are deliberately **not** diluted by project size.
+If MobiAI Graph is installed, narrow scope first with `mobiai graph context "audit module app"` and optionally export findings with `kdoctor scan --mobiai --json`.
 
-Treat it as a trend, not a grade: the useful question is "did this change make it better or worse?", not "is 72 good?".
+## MCP server
 
-## Working on the kdoctor repo itself
-
-Read `HONEY.md` first. Key rules: plan before coding, self-review before declaring done, never delete tests without replacing them, and validate with `gofmt -l .`, `go vet ./...`, `go test ./...` and `go build ./...`.
+`kdoctor-mcp` exposes `kdoctor_scan`, `kdoctor_rules`, `kdoctor_init`, `kdoctor_doctor`, and `kdoctor_fix_suggest` over stdio (`KDOCTOR_BIN` points at `kdoctor`).

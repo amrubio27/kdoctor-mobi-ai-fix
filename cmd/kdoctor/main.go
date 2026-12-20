@@ -25,14 +25,12 @@ var version = "dev"
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "kdoctor",
-		Short: "Android / KMP / CMP Doctor with AI-driven fixes",
-		Long: `kdoctor escanea tu proyecto Android, Kotlin Multiplatform o Compose
-Multiplatform, calcula un Health Score 0-100 sobre un catálogo de
-reglas de calidad y emite un plan de remediación para que lo aplique
-tu agente (Claude Code, Cursor, MobiAI). kdoctor no llama a ningún
-modelo ni edita tus ficheros.
-
-Inspirado en react-doctor, alineado con MobiAI.`,
+		Short: "Standalone health scanner for Kotlin, Android, KMP, and Compose Multiplatform",
+		Long: `kdoctor is a standalone static analysis CLI inspired by react-doctor for
+Android, Kotlin Multiplatform, and Compose Multiplatform. It computes a
+density-normalized Health Score (0-100) and emits structured remediation plans
+for any AI coding agent (Claude Code, Cursor, Gemini CLI, Codex, or MobiAI).
+kdoctor never calls a language model and never edits your source files.`,
 		Version: version,
 		// A scan that fails its quality gate, or a detekt that will not run, is
 		// not a usage error. Dumping the flag list after every such failure

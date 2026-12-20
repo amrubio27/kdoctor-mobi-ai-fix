@@ -1,11 +1,10 @@
 module github.com/amrubio27/kdoctor-mobi-ai-fix
 
-go 1.22
+go 1.23
 
-// Dependencias mínimas del runtime de Fase 1.
-//   - cobra: entrypoint CLI (`cmd/adkd`) + subcomandos (`internal/cli/*`).
-//   - yaml.v3: parseo de `adkd.config.yaml` (`internal/core/config`).
-// Lipgloss se introduce en Fase 2 cuando entre el TUI real (charmbracelet/huh o lipgloss+bubbles).
+// Minimal runtime dependencies:
+//   - cobra: CLI entrypoint (cmd/kdoctor) and subcommands (internal/cli/*).
+//   - yaml.v3: kdoctor.config.yaml parsing (internal/core/config).
 require (
 	github.com/spf13/cobra v1.8.1
 	gopkg.in/yaml.v3 v3.0.1
