@@ -71,11 +71,15 @@ type Plan struct {
 // data, so the caller's model sees the same rules.
 const Instructions = `Fix each item below in the project's own style.
 For every item, replace lines replaceFrom..replaceTo of the given file.
-Follow modern Kotlin K2 and Jetpack Compose practice:
-- Prefer collectAsStateWithLifecycle() over collectAsState() to avoid state leaks.
-- Use atomic _uiState.update { ... } in ViewModels rather than assigning .value.
-- Annotate UI state models with @Immutable or @Stable for K2 stability.
-- Give LazyColumn/LazyRow items an explicit key.
+Follow modern Kotlin 2.x, Android 17, KMP, and Compose Multiplatform practice:
+- Prefer collectAsStateWithLifecycle() over collectAsState() (org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose in CMP).
+- Use atomic _uiState.update { ... } in ViewModels with a single read-only StateFlow<UiState>.
+- Under Strong Skipping (default since Kotlin 2.0.20), unstable params compare by identity (===); use ImmutableList or @Immutable/@Stable for structural equality skipping.
+- Wrap derivedStateOf inside remember { ... } and provide explicit key parameters in LazyColumn/LazyRow items().
+- Keep commonMain free of Android/JVM-only imports and expose immutable state from expect declarations.
+- Provide explicit contentDescription on Image()/Icon() (null only when decorative).
+- Support adaptive/resizable layouts on >=600dp screens (mandatory opt-out removal in Android 17 / API 37).
+- Prefer Navigation 3 where applicable for type-safe multiplatform/Compose navigation.
 Change only what the finding is about; do not reformat surrounding code.`
 
 // SourceReader supplies file contents. Injected so callers control path

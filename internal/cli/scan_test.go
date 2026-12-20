@@ -2,12 +2,16 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/amrubio27/kdoctor-mobi-ai-fix/internal/core/rulemap"
+	"github.com/amrubio27/kdoctor-mobi-ai-fix/internal/core/types"
 )
 
 func TestScanCmdAdvertisesFlags(t *testing.T) {
@@ -27,21 +31,15 @@ func TestScanCmdAdvertisesFlags(t *testing.T) {
 	}
 }
 
-func TestScanCmdResolvesRulesPathErrorIfMissing(t *testing.T) {
-	// Con un CWD de tempdir vacío y sin reglas debe fallar con mensaje claro.
+func TestScanCmdLoadsEmbeddedRulesCascade(t *testing.T) {
 	dir := t.TempDir()
-	original, _ := saveWD()
-	defer restoreWD(original)
-	if err := chdir(dir); err != nil {
-		t.Fatal(err)
-	}
 	t.Setenv("KDOCTOR_RULES_DIR", "")
-	path, err := resolveRulesPath()
-	if err == nil {
-		t.Fatalf("expected error, got path %q", path)
+	res, err := rulemap.LoadRulesCascade(dir, "")
+	if err != nil {
+		t.Fatalf("expected embedded rules fallback, got error: %v", err)
 	}
-	if !strings.Contains(err.Error(), "metadata.json") {
-		t.Fatal("error should reference metadata.json")
+	if len(res.Rules) == 0 {
+		t.Fatal("expected non-empty rule catalog from cascade")
 	}
 }
 
@@ -81,6 +79,7 @@ func TestScanQualityGateAppliesToEveryOutputFormat(t *testing.T) {
 			args := []string{
 				"--project-dir=" + dir,
 				"--fail-below=100",
+				"--allow-partial",
 				// Point at a binary that cannot exist so detekt fails fast and
 				// the scan degrades to the native detectors.
 				"--detekt-bin=" + filepath.Join(dir, "no-such-detekt"),
@@ -103,6 +102,7 @@ func TestScanQualityGateAppliesToEveryOutputFormat(t *testing.T) {
 			args := []string{
 				"--project-dir=" + dir,
 				"--fail-below=1",
+				"--allow-partial",
 				"--detekt-bin=" + filepath.Join(dir, "no-such-detekt"),
 				"--out=" + filepath.Join(t.TempDir(), "report.out"),
 			}
@@ -183,6 +183,7 @@ func TestQualityGateHonoursConfigFailBelow(t *testing.T) {
 		t.Helper()
 		args := append([]string{
 			"--project-dir=" + dir,
+			"--allow-partial",
 			"--detekt-bin=" + filepath.Join(dir, "no-such-detekt"),
 			"--out=" + filepath.Join(t.TempDir(), "r.json"),
 			"--json",
@@ -224,6 +225,59 @@ func TestQualityGateHonoursConfigFailBelow(t *testing.T) {
 		dir := newProject(t, "")
 		if err := run(t, dir); err != nil {
 			t.Fatalf("a project without kdoctor.config.yaml must not gain a threshold: %v", err)
+		}
+	})
+}
+
+func TestDegradedScanContract(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Clean.kt"), []byte("package demo\nfun ok() = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("fail-below refuses partial scan without --allow-partial", func(t *testing.T) {
+		cmd := NewScanCmd()
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs([]string{
+			"--project-dir=" + dir,
+			"--detekt-bin=" + filepath.Join(dir, "missing-detekt"),
+			"--fail-below=80",
+			"--json",
+			"--out=" + filepath.Join(t.TempDir(), "r.json"),
+		})
+		if err := cmd.Execute(); !errors.Is(err, ErrDegradedScan) {
+			t.Fatalf("expected ErrDegradedScan, got %v", err)
+		}
+	})
+
+	t.Run("json report records degraded coverage fields", func(t *testing.T) {
+		outFile := filepath.Join(t.TempDir(), "r.json")
+		cmd := NewScanCmd()
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs([]string{
+			"--project-dir=" + dir,
+			"--detekt-bin=" + filepath.Join(dir, "missing-detekt"),
+			"--json",
+			"--out=" + outFile,
+		})
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		data, err := os.ReadFile(outFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r types.Report
+		if err := json.Unmarshal(data, &r); err != nil {
+			t.Fatal(err)
+		}
+		if !r.Degraded {
+			t.Fatal("expected degraded=true")
+		}
+		if r.RulesEvaluated >= r.RulesTotal || r.RulesTotal == 0 {
+			t.Fatalf("expected rulesEvaluated < rulesTotal, got %d/%d", r.RulesEvaluated, r.RulesTotal)
 		}
 	})
 }

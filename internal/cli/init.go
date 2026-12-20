@@ -336,28 +336,38 @@ func updateGitignore(path string, force bool) (bool, error) {
 func composeSkillTemplate() string {
 	return `---
 name: kdoctor-compose
-description: Modern Jetpack Compose, ViewModel state management, and Kotlin K2 quality guidelines enforced by kdoctor.
+description: Modern Kotlin 2.x, Android 17, KMP, and Compose Multiplatform guidelines enforced by kdoctor.
 ---
 
-# kdoctor Modern Compose & Kotlin Rules
+# kdoctor Modern Kotlin, KMP & Compose Guidelines
 
-When writing or refactoring Kotlin & Jetpack Compose code:
+When writing or refactoring Kotlin, Android, KMP, or Compose Multiplatform code:
 
 1. **Lifecycle-Aware State Collection**:
-   - ALWAYS prefer ` + "`collectAsStateWithLifecycle()`" + ` over ` + "`collectAsState()`" + ` to avoid collecting flow emissions while in background state.
+   - Prefer ` + "`collectAsStateWithLifecycle()`" + ` over ` + "`collectAsState()`" + ` (in CMP use ` + "`org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose`" + `) to avoid background flow collection.
 
-2. **Atomic ViewModel State Updates**:
-   - ALWAYS use ` + "`_uiState.update { ... }`" + ` instead of ` + "`_uiState.value = ...`" + ` to prevent race conditions in asynchronous code.
-   - ALWAYS expose UI state as read-only ` + "`val uiState: StateFlow<MyUiState> = _uiState.asStateFlow()`" + `.
+2. **Atomic ViewModel State Updates (MVI/UDF)**:
+   - Use ` + "`_uiState.update { ... }`" + ` instead of ` + "`_uiState.value = ...`" + `.
+   - Expose UI state as read-only ` + "`val uiState: StateFlow<MyUiState> = _uiState.asStateFlow()`" + `.
+   - Never hold ` + "`Context`" + `, ` + "`Activity`" + `, or ` + "`View`" + ` inside a ViewModel, ` + "`object`" + `, or ` + "`companion object`" + `.
 
-3. **Compiler K2 Stability & Recomposition**:
-   - Annotate UI state data classes with ` + "`@Immutable`" + ` or ` + "`@Stable`" + `.
-   - Use immutable collections (e.g. ` + "`kotlinx.collections.immutable.ImmutableList`" + `) in Composable parameter signatures.
+3. **Compose Compiler & Strong Skipping**:
+   - Strong Skipping is enabled by default since Kotlin 2.0.20; unstable parameters compare by identity (` + "`===`" + `).
+   - Use ` + "`ImmutableList`" + ` / ` + "`@Immutable`" + ` / ` + "`@Stable`" + ` so fresh instances still skip recomposition via structural equality.
+   - Always wrap ` + "`derivedStateOf { ... }`" + ` inside ` + "`remember { ... }`" + `.
 
-4. **Lazy Layout Keys**:
-   - ALWAYS provide an explicit ` + "`key`" + ` parameter in ` + "`LazyColumn`" + ` / ` + "`LazyRow`" + ` ` + "`items()``" + ` lambdas to preserve item identity during recompositions.
+4. **Lazy Layouts & Effects**:
+   - Always provide an explicit ` + "`key`" + ` parameter in ` + "`LazyColumn`" + ` / ` + "`LazyRow`" + ` ` + "`items()`" + `.
+   - Prefer ` + "`rememberCoroutineScope()`" + ` over raw ` + "`CoroutineScope(...)`" + ` in Composables.
+   - Bind ` + "`LaunchedEffect`" + ` keys to the state/ID that restarts the work rather than constant ` + "`Unit`" + ` for dynamic loads.
 
-5. **Modifier Hoisting & Conventions**:
-   - Maintain ` + "`modifier: Modifier = Modifier`" + ` as the first optional parameter of any Composable function.
+5. **KMP Source-Set Hygiene**:
+   - Keep ` + "`commonMain`" + ` free of ` + "`android.*`" + `, ` + "`java.io.*`" + `, ` + "`java.net.*`" + `, ` + "`java.nio.*`" + `, and ` + "`javax.*`" + ` imports.
+   - Include ` + "`SupervisorJob()`" + ` when building ` + "`CoroutineScope`" + ` in ` + "`commonMain`" + `.
+
+6. **Accessibility, Adaptive UI & Navigation**:
+   - Provide explicit ` + "`contentDescription`" + ` on ` + "`Image()`" + ` and ` + "`Icon()`" + ` (` + "`null`" + ` only if decorative).
+   - Design resizable adaptive layouts for ` + "`>=600dp`" + ` (Android 17 / API 37 removes the opt-out).
+   - Prefer Navigation 3 for modern Compose navigation.
 `
 }
