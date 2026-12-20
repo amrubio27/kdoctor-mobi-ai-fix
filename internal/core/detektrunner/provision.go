@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -30,16 +31,21 @@ const (
 	// fail-closed; a mismatch never lands in the cache.
 	DetektSHA256 = "3afe89a11120303c73c9bdda3d8fe558dd9070a6937d27819ddc04b275381245"
 
-	// mavenCentralBase is the canonical origin. Maven Central is what Gradle
-	// already talks to, so it tends to be reachable where other hosts are not.
-	mavenCentralBase = "https://repo1.maven.org/maven2/io/gitlab/arturbosch/detekt/detekt-cli"
+	// mavenCentralBase is the canonical origin for detekt 1.x. Maven Central is
+	// what Gradle already talks to, so it tends to be reachable where other hosts
+	// are not. detekt 2.x moved under dev.detekt (mavenCentralBaseV2).
+	mavenCentralBase   = "https://repo1.maven.org/maven2/io/gitlab/arturbosch/detekt/detekt-cli"
+	mavenCentralBaseV2 = "https://repo1.maven.org/maven2/dev/detekt/detekt-cli"
 
 	downloadTimeout = 3 * time.Minute
 
-	// ComposeRulesVersion is the last release of the detekt-compose plugin
-	// (io.nlopez.compose.rules) built against detekt 1.23.x. Later versions
-	// (0.5.x and up) compile against detekt 2.0.0-alpha and will not load
-	// into the pinned CLI.
+	// ComposeRulesVersion is the last release of io.nlopez.compose.rules that
+	// runs inside detekt-cli 1.23.8. Releases 0.4.23-0.4.28 still declare
+	// detekt-core 1.23.8, but compile against kotlin-stdlib 2.2.0 and throw
+	// NoClassDefFoundError (kotlin/coroutines/jvm/internal/SpillingKt) against
+	// the 2.0.21 stdlib bundled in detekt 1.23.8; they also renamed the
+	// companion artifact from `common` to `common-detekt`. Releases 0.5.x+
+	// target detekt 2.x.
 	ComposeRulesVersion = "0.4.22"
 
 	composeRulesBase = "https://repo1.maven.org/maven2/io/nlopez/compose/rules"
@@ -140,14 +146,18 @@ func expectedSHA(opts ProvisionOptions) string {
 }
 
 func artifactURL(opts ProvisionOptions) string {
+	v := detektVersion()
 	base := opts.BaseURL
 	if base == "" {
 		base = strings.TrimSpace(os.Getenv("KDOCTOR_DETEKT_BASE_URL"))
 	}
 	if base == "" {
-		base = mavenCentralBase
+		if strings.HasPrefix(v, "2.") {
+			base = mavenCentralBaseV2
+		} else {
+			base = mavenCentralBase
+		}
 	}
-	v := detektVersion()
 	return fmt.Sprintf("%s/%s/detekt-cli-%s-all.jar", strings.TrimSuffix(base, "/"), v, v)
 }
 
@@ -209,6 +219,8 @@ func fetch(ctx context.Context, url, target, wantSHA256 string, progress io.Writ
 		if got != strings.ToLower(wantSHA256) {
 			return fmt.Errorf("%w: expected %s, got %s (from %s)", ErrChecksumMismatch, wantSHA256, got, url)
 		}
+	} else if progress != nil {
+		fmt.Fprintf(progress, "Warning: checksum verification skipped for non-pinned artifact %s\n", url)
 	}
 
 	if err := os.Rename(tmpName, target); err != nil {
@@ -254,7 +266,11 @@ func EnsureComposePlugins(ctx context.Context, opts ProvisionOptions) ([]string,
 	version := composeVersion()
 	paths := make([]string, 0, len(composePlugins))
 	for _, pl := range composePlugins {
-		target, err := composeJarPath(version, pl.artifact)
+		artifact := pl.artifact
+		if artifact == "common" && usesCommonDetektArtifact(version) {
+			artifact = "common-detekt"
+		}
+		target, err := composeJarPath(version, artifact)
 		if err != nil {
 			return nil, err
 		}
@@ -265,7 +281,7 @@ func EnsureComposePlugins(ctx context.Context, opts ProvisionOptions) ([]string,
 		if opts.NoDownload || envTrue("KDOCTOR_NO_DOWNLOAD") {
 			return nil, fmt.Errorf("%w: compose plugin not cached at %s", ErrProvisionDisabled, target)
 		}
-		url := fmt.Sprintf("%s/%s/%s/%s-%s.jar", composeRulesBase, pl.artifact, version, pl.artifact, version)
+		url := fmt.Sprintf("%s/%s/%s/%s-%s.jar", composeRulesBase, artifact, version, artifact, version)
 		sha := pl.sha256
 		if version != ComposeRulesVersion {
 			// Pinned digests only describe the pinned version.
@@ -277,6 +293,29 @@ func EnsureComposePlugins(ctx context.Context, opts ProvisionOptions) ([]string,
 		paths = append(paths, target)
 	}
 	return paths, nil
+}
+
+// usesCommonDetektArtifact reports whether compose-rules version publishes its
+// companion jar as `common-detekt` (0.4.23+) rather than `common` (<=0.4.22).
+func usesCommonDetektArtifact(version string) bool {
+	core := strings.SplitN(strings.TrimSpace(version), "-", 2)[0]
+	parts := strings.Split(core, ".")
+	if len(parts) < 3 {
+		return false
+	}
+	maj, err1 := strconv.Atoi(parts[0])
+	min, err2 := strconv.Atoi(parts[1])
+	pat, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return false
+	}
+	if maj != 0 {
+		return maj > 0
+	}
+	if min != 4 {
+		return min > 4
+	}
+	return pat >= 23
 }
 
 func composeVersion() string {

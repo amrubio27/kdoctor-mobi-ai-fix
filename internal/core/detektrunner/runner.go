@@ -43,17 +43,33 @@ type Options struct {
 	Progress   io.Writer
 }
 
+// RunResult carries metadata about a detekt execution alongside the SARIF path.
+type RunResult struct {
+	SARIFPath           string
+	ComposePluginLoaded bool
+	ComposePluginErr    error
+	Warnings            []string
+}
+
 func RunDetekt(ctx context.Context, opts Options) (string, error) {
+	res, err := Run(ctx, opts)
+	return res.SARIFPath, err
+}
+
+// Run executes detekt and returns structured metadata (including whether the
+// compose-rules plugin loaded) instead of silently dropping plugin errors.
+func Run(ctx context.Context, opts Options) (RunResult, error) {
 	if opts.ProjectDir == "" {
-		return "", fmt.Errorf("ProjectDir required")
+		return RunResult{}, fmt.Errorf("ProjectDir required")
 	}
 	if opts.SARIFOutput == "" {
-		return "", fmt.Errorf("SARIFOutput required")
+		return RunResult{}, fmt.Errorf("SARIFOutput required")
 	}
 	if opts.UseStandalone {
 		return runStandalone(ctx, opts)
 	}
-	return runGradlew(ctx, opts)
+	path, err := runGradlew(ctx, opts)
+	return RunResult{SARIFPath: path, ComposePluginLoaded: true}, err
 }
 
 // defaultMaxIssues fija un umbral alto para que detekt-cli salga con
@@ -73,14 +89,16 @@ var defaultExcludes = []string{
 
 // probeDetektIsV2 checks whether the resolved detekt binary reports version 2.x.
 func probeDetektIsV2(ctx context.Context, bin, javaPath string) bool {
+	pctx, cancel := context.WithTimeout(ctx, detektProbeTimeout)
+	defer cancel()
 	var cmd *exec.Cmd
 	if strings.HasSuffix(strings.ToLower(bin), ".jar") {
 		if javaPath == "" {
 			return false
 		}
-		cmd = exec.CommandContext(ctx, javaPath, "-jar", bin, "--version")
+		cmd = exec.CommandContext(pctx, javaPath, "-jar", bin, "--version")
 	} else {
-		cmd = exec.CommandContext(ctx, bin, "--version")
+		cmd = exec.CommandContext(pctx, bin, "--version")
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -90,7 +108,8 @@ func probeDetektIsV2(ctx context.Context, bin, javaPath string) bool {
 	return strings.HasPrefix(verStr, "2.") || strings.Contains(verStr, " 2.")
 }
 
-func runStandalone(ctx context.Context, opts Options) (string, error) {
+func runStandalone(ctx context.Context, opts Options) (RunResult, error) {
+	var res RunResult
 	bin := opts.StandalonePath
 	if bin == "" {
 		bin = "detekt"
@@ -98,7 +117,7 @@ func runStandalone(ctx context.Context, opts Options) (string, error) {
 	// Resuelve opts.ProjectDir a path absoluto.
 	absProjectDir, err := filepath.Abs(opts.ProjectDir)
 	if err != nil {
-		return "", fmt.Errorf("abs path for projectDir: %w", err)
+		return res, fmt.Errorf("abs path for projectDir: %w", err)
 	}
 	excludesCSV := strings.Join(defaultExcludes, ",")
 	// Crítico: limpia cualquier SARIF stale de runs previos.
@@ -113,7 +132,7 @@ func runStandalone(ctx context.Context, opts Options) (string, error) {
 	if javaPath == "" {
 		j, jerr := toolchain.ResolveJava()
 		if jerr != nil && needsJava(bin) {
-			return "", fmt.Errorf("detekt needs a Java runtime: %w", jerr)
+			return res, fmt.Errorf("detekt needs a Java runtime: %w", jerr)
 		}
 		if jerr == nil {
 			javaPath = j.Path
@@ -136,17 +155,19 @@ func runStandalone(ctx context.Context, opts Options) (string, error) {
 		baseArgs = append(baseArgs, "--max-issues", fmt.Sprintf("%d", defaultMaxIssues))
 	}
 
-	// A project that already configures detekt should have its rules honoured,
-	// so its detekt.yml wins. config/detekt/ is the layout the Gradle plugin
-	// documents, so look there too.
 	// The Compose rules are the ones that differentiate kdoctor from plain
 	// detekt, so load the plugin that implements them. Losing it degrades
-	// coverage; it never fails the scan.
-	if plugins, perr := EnsureComposePlugins(ctx, ProvisionOptions{
+	// coverage; surface the error so callers mark the scan partial.
+	plugins, perr := EnsureComposePlugins(ctx, ProvisionOptions{
 		NoDownload: opts.NoDownload,
 		Progress:   opts.Progress,
-	}); perr == nil && len(plugins) > 0 {
+	})
+	if perr != nil {
+		res.ComposePluginErr = perr
+		res.Warnings = append(res.Warnings, fmt.Sprintf("compose-rules plugin unavailable: %v", perr))
+	} else if len(plugins) > 0 {
 		baseArgs = append(baseArgs, "--plugins", strings.Join(plugins, ","))
+		res.ComposePluginLoaded = true
 	}
 
 	projectConfig := findProjectDetektConfig(absProjectDir)
@@ -187,7 +208,8 @@ func runStandalone(ctx context.Context, opts Options) (string, error) {
 		// Safety net: detekt exits non-zero when it finds issues. If it still
 		// produced a SARIF report, those findings are exactly what we came for.
 		if stat, statErr := os.Stat(opts.SARIFOutput); statErr == nil && stat.Size() > 0 {
-			return opts.SARIFOutput, nil
+			res.SARIFPath = opts.SARIFOutput
+			return res, nil
 		}
 
 		// Exit code 3 means detekt rejected the config file, not the code. That
@@ -197,14 +219,17 @@ func runStandalone(ctx context.Context, opts Options) (string, error) {
 		// our own config and let the caller report it.
 		if exitCode(err) == detektInvalidConfig && projectConfig != "" && autoConfig != "" {
 			if retryErr := runOnce(autoConfig); retryErr == nil {
-				return opts.SARIFOutput, ErrProjectConfigRejected{Path: projectConfig}
+				res.SARIFPath = opts.SARIFOutput
+				return res, ErrProjectConfigRejected{Path: projectConfig}
 			} else if stat, statErr := os.Stat(opts.SARIFOutput); statErr == nil && stat.Size() > 0 {
-				return opts.SARIFOutput, ErrProjectConfigRejected{Path: projectConfig}
+				res.SARIFPath = opts.SARIFOutput
+				return res, ErrProjectConfigRejected{Path: projectConfig}
 			}
 		}
-		return "", fmt.Errorf("detekt standalone: %w", err)
+		return res, fmt.Errorf("detekt standalone: %w", err)
 	}
-	return opts.SARIFOutput, nil
+	res.SARIFPath = opts.SARIFOutput
+	return res, nil
 }
 
 // detektInvalidConfig is detekt CLI exit code for "invalid config property".

@@ -14,6 +14,7 @@
 package toolchain
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -22,6 +23,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // MaxDetektJavaMajor is the highest Java feature release known to work with the
@@ -114,7 +116,8 @@ func javaCandidates() []candidate {
 	}
 
 	// 4. Android Studio's bundled JetBrains Runtime — present on most machines
-	//    that have an Android project at all, and always a supported version.
+	//    that have an Android project. Recent Studio versions may ship JDK 25+,
+	//    which Probe/Compatible filters against detekt's supported range.
 	for _, p := range androidStudioJBRs() {
 		add(p, "Android Studio JBR")
 	}
@@ -173,9 +176,14 @@ func javaExe() string {
 	return "java"
 }
 
+const javaProbeTimeout = 5 * time.Second
+
 func probe(c candidate) (Java, error) {
 	// `java -version` writes to stderr on every JVM worth supporting.
-	out, err := exec.Command(c.path, "-version").CombinedOutput()
+	// Guard with a short timeout so a hung launcher cannot stall resolution.
+	ctx, cancel := context.WithTimeout(context.Background(), javaProbeTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, c.path, "-version").CombinedOutput()
 	if err != nil {
 		return Java{}, err
 	}

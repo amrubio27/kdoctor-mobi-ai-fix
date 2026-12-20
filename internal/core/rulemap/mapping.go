@@ -53,15 +53,17 @@ func (idx *Index) Map(findings []types.Finding) []types.Finding {
 		if rule, ok := idx.byDetekt[queryID]; ok {
 			r = rule
 			matched = true
-		} else if queryID == "UnusedImport" && idx.byDetekt["UnusedImports"].ID != "" {
-			r = idx.byDetekt["UnusedImports"]
-			matched = true
-		} else if queryID == "UnusedImports" && idx.byDetekt["UnusedImport"].ID != "" {
-			r = idx.byDetekt["UnusedImport"]
-			matched = true
-		} else if rule, ok := idx.byID[queryID]; ok {
-			r = rule
-			matched = true
+		} else if alias := detektRuleAlias(queryID); alias != "" {
+			if rule, ok := idx.byDetekt[alias]; ok {
+				r = rule
+				matched = true
+			}
+		}
+		if !matched {
+			if rule, ok := idx.byID[queryID]; ok {
+				r = rule
+				matched = true
+			}
 		}
 
 		if matched {
@@ -149,6 +151,23 @@ func ApplyOverrides(findings []types.Finding, excludes []string, overrides map[s
 		out = append(out, f)
 	}
 	return out
+}
+
+// detektRuleAlias maps renamed detekt 2.x (and 1.x singular/plural) rule names
+// to the catalog's canonical DetektRule key.
+func detektRuleAlias(rule string) string {
+	switch rule {
+	case "UnusedImport":
+		return "UnusedImports"
+	case "UnusedImports":
+		return "UnusedImport"
+	case "UnusedPrivateFunction", "UnusedVariable", "UnusedPrivateProperty":
+		return "UnusedPrivateMember"
+	case "DocumentationOverPrivateFunction":
+		return "CommentOverPrivateFunction"
+	default:
+		return ""
+	}
 }
 
 // Len devuelve el número de reglas indexadas (para diagnóstico).

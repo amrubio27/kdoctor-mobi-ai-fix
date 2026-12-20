@@ -505,3 +505,23 @@ func TestNormalizeDetektRuleID(t *testing.T) {
 		}
 	}
 }
+
+func TestMapDetektV2RenamedRules(t *testing.T) {
+	catalog := []types.Rule{
+		{ID: "dead-unused-import", Cluster: "dead-code", Severity: types.SeverityInfo, DetektRule: "UnusedImports", Status: "live"},
+		{ID: "dead-unused-private-fun", Cluster: "dead-code", Severity: types.SeverityInfo, DetektRule: "UnusedPrivateMember", Status: "live"},
+		{ID: "dead-commented-code", Cluster: "dead-code", Severity: types.SeverityInfo, DetektRule: "CommentOverPrivateFunction", Status: "live"},
+	}
+	idx := BuildIndex(catalog)
+	mapped := idx.Map([]types.Finding{
+		{Rule: "detekt.style.UnusedImport", File: "A.kt", Line: 1},
+		{Rule: "detekt.style.UnusedPrivateFunction", File: "A.kt", Line: 2},
+		{Rule: "detekt.comments.DocumentationOverPrivateFunction", File: "A.kt", Line: 3},
+	})
+	want := []string{"dead-unused-import", "dead-unused-private-fun", "dead-commented-code"}
+	for i, id := range want {
+		if mapped[i].ID != id {
+			t.Errorf("finding %d: got ID %q, want %q", i, mapped[i].ID, id)
+		}
+	}
+}

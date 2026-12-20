@@ -58,11 +58,15 @@ type Summary struct {
 }
 
 type Report struct {
-	SchemaVersion string    `json:"schemaVersion"`
-	ProjectType   string    `json:"projectType"` // android|kmp|cmp
-	HealthScore   int       `json:"healthScore"`
-	Summary       Summary   `json:"summary"`
-	Findings      []Finding `json:"findings"`
+	SchemaVersion  string    `json:"schemaVersion"`
+	ProjectType    string    `json:"projectType"` // android|kmp|cmp
+	HealthScore    int       `json:"healthScore"`
+	Degraded       bool      `json:"degraded,omitempty"`
+	DegradedReason string    `json:"degradedReason,omitempty"`
+	RulesEvaluated int       `json:"rulesEvaluated,omitempty"`
+	RulesTotal     int       `json:"rulesTotal,omitempty"`
+	Summary        Summary   `json:"summary"`
+	Findings       []Finding `json:"findings"`
 }
 
 // BaselineFinding es un Finding suprimido por baseline.xml (Fase 2).

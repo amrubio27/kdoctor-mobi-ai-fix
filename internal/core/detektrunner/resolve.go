@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/amrubio27/kdoctor-mobi-ai-fix/internal/core/toolchain"
 )
@@ -83,6 +84,31 @@ func Resolve(ctx context.Context, opts ResolveOptions) (Plan, error) {
 			if err != nil {
 				return degraded(fmt.Sprintf(
 					"--detekt-bin %s is a jar, but no usable Java runtime was found: %v", bin, err)), nil
+			}
+			plan.JavaPath = j.Path
+			plan.Reason += fmt.Sprintf(" (Java %d via %s)", j.Major, j.Via)
+		}
+		return plan, nil
+	}
+
+	// 1b. KDOCTOR_DETEKT_JAR is an explicit override too and must beat PATH
+	//     and Gradle just like KDOCTOR_JAVA does in toolchain.ResolveJava.
+	if envJar := strings.TrimSpace(os.Getenv("KDOCTOR_DETEKT_JAR")); envJar != "" {
+		fi, err := os.Stat(envJar)
+		if err != nil || fi.IsDir() {
+			return degraded(fmt.Sprintf("KDOCTOR_DETEKT_JAR points at %q which is not a readable file", envJar)), nil
+		}
+		plan := Plan{
+			Mode:    ModeStandalone,
+			BinPath: envJar,
+			Source:  string(SourceEnv),
+			Reason:  fmt.Sprintf("using detekt jar from KDOCTOR_DETEKT_JAR: %s", envJar),
+		}
+		if needsJava(envJar) {
+			j, err := toolchain.ResolveJava()
+			if err != nil {
+				return degraded(fmt.Sprintf(
+					"KDOCTOR_DETEKT_JAR %s is a jar, but no usable Java runtime was found: %v", envJar, err)), nil
 			}
 			plan.JavaPath = j.Path
 			plan.Reason += fmt.Sprintf(" (Java %d via %s)", j.Major, j.Via)
@@ -206,9 +232,13 @@ func gradleWrapper(projectDir string) string {
 	return ""
 }
 
+const detektProbeTimeout = 5 * time.Second
+
 // runsOK checks that a detekt launcher is more than a file that exists.
 func runsOK(ctx context.Context, bin string) bool {
-	return exec.CommandContext(ctx, bin, "--version").Run() == nil
+	pctx, cancel := context.WithTimeout(ctx, detektProbeTimeout)
+	defer cancel()
+	return exec.CommandContext(pctx, bin, "--version").Run() == nil
 }
 
 // Detect is the pre-Resolve entry point.
