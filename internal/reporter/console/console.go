@@ -1,8 +1,5 @@
-// Package console renderiza el reporte kdoctor con colores ANSI en la terminal.
-//
-// Detecta isatty para no contaminar pipes; en pipe mode, sin colores.
-// Fase 2 podemos cambiar a charmbracelet/lipgloss para un TUI más rico;
-// por ahora ANSI básico cubre todos los colores del score 0-100.
+// Package console renders a minimalist, high-signal kdoctor report to a writer.
+// When hasTty is false, zero ANSI escape sequences are emitted.
 package console
 
 import (
@@ -16,6 +13,8 @@ import (
 
 const (
 	ansiReset   = "\033[0m"
+	ansiBold    = "\033[1m"
+	ansiDim     = "\033[2m"
 	ansiRed     = "\033[31m"
 	ansiBoldRed = "\033[31;1m"
 	ansiYellow  = "\033[33m"
@@ -23,13 +22,12 @@ const (
 	ansiGreen   = "\033[32m"
 )
 
-// RenderReport imprime el Report en `w` con formato rich.
-// Si el writer parece no ser TTY (hasTty=false), se omiten los colores.
+// RenderReport prints the full report to w.
 func RenderReport(r types.Report, w io.Writer, hasTty bool) {
 	renderReport(r, w, hasTty, false)
 }
 
-// RenderSummary imprime solo el resumen ejecutivo y los clusters más problemáticos.
+// RenderSummary prints only the score header, optional degraded notice, and top clusters.
 func RenderSummary(r types.Report, w io.Writer, hasTty bool) {
 	renderReport(r, w, hasTty, true)
 }
@@ -41,18 +39,55 @@ func renderReport(r types.Report, w io.Writer, hasTty bool, summaryOnly bool) {
 		}
 		return color + s + ansiReset
 	}
-	fmt.Fprintf(w, "%s %s%d/100%s\n",
-		c(ansiGreen, "Health Score:"),
-		pickColor(r.HealthScore, hasTty),
+
+	scoreColor := pickColor(r.HealthScore, hasTty)
+	bar := renderBar(r.HealthScore)
+	label := scoreLabel(r.HealthScore)
+
+	fmt.Fprintf(w, "%s %s%d/100%s  %s%s%s  %s\n",
+		c(ansiBold, "Health Score:"),
+		scoreColor,
 		r.HealthScore,
-		// pickColor returns "" without a TTY, so the reset code must be
-		// suppressed too - otherwise a bare ESC[0m leaked into piped output.
 		reset(hasTty),
+		scoreColor,
+		bar,
+		reset(hasTty),
+		c(ansiDim, label),
 	)
+
+	var meta []string
+	if r.ProjectType != "" {
+		meta = append(meta, r.ProjectType)
+	}
+	if r.RulesTotal > 0 {
+		meta = append(meta, fmt.Sprintf("%d/%d rules", r.RulesEvaluated, r.RulesTotal))
+	}
+	if len(meta) > 0 {
+		fmt.Fprintf(w, "%s\n", c(ansiDim, strings.Join(meta, " · ")))
+	}
+
 	fmt.Fprintf(w, "%d errors  ·  %d warnings  ·  %d info  ·  %d total\n",
 		r.Summary.Errors, r.Summary.Warnings, r.Summary.Info, r.Summary.Total)
 
+	if r.Degraded {
+		skipped := r.RulesTotal - r.RulesEvaluated
+		header := fmt.Sprintf("! Partial scan (%d/%d rules evaluated, %d skipped)", r.RulesEvaluated, r.RulesTotal, skipped)
+		if r.RulesTotal == 0 {
+			header = "! Partial scan"
+		}
+		fmt.Fprintf(w, "\n%s\n", c(ansiYellow, header))
+		if r.DegradedReason != "" {
+			fmt.Fprintf(w, "  %s\n", c(ansiDim, firstLine(r.DegradedReason)))
+		}
+	}
+
 	if len(r.Findings) == 0 {
+		if r.Degraded {
+			skipped := r.RulesTotal - r.RulesEvaluated
+			fmt.Fprintf(w, "\n%s\n", c(ansiYellow,
+				fmt.Sprintf("! No issues found in %d evaluated rules (%d skipped — partial scan).", r.RulesEvaluated, skipped)))
+			return
+		}
 		fmt.Fprintln(w, c(ansiGreen, "✓ No issues found."))
 		return
 	}
@@ -61,58 +96,141 @@ func renderReport(r types.Report, w io.Writer, hasTty bool, summaryOnly bool) {
 	for _, f := range r.Findings {
 		byCluster[f.Cluster] = append(byCluster[f.Cluster], f)
 	}
-	clusters := make([]string, 0, len(byCluster))
-	for cl := range byCluster {
-		clusters = append(clusters, cl)
-	}
-	sort.Strings(clusters)
+	clusters := sortClustersByPriority(byCluster)
 
 	if summaryOnly {
-		renderTopClusters(w, byCluster, clusters, hasTty, c)
+		renderTopClusters(w, byCluster, clusters, c)
 		return
 	}
 
 	for _, cl := range clusters {
-		fmt.Fprintf(w, "\n[%s] %d issues\n", cl, len(byCluster[cl]))
-		for _, f := range byCluster[cl] {
+		items := sortFindingsBySeverity(byCluster[cl])
+		fmt.Fprintf(w, "\n%s %s\n", c(ansiBold, "["+cl+"]"), c(ansiDim, fmt.Sprintf("%d issues", len(items))))
+		for _, f := range items {
 			sev := pickSev(f.Severity, hasTty)
-			// Always show the rule id: it is what the user needs to silence or
-			// re-severity the rule in kdoctor.config.yaml. It only appeared before
-			// by accident, because native detectors repeat it inside Message -
-			// detekt findings showed no id at all.
-			fmt.Fprintf(w, "  %s %s  %s:%d:%d\n",
-				sev, f.ID, f.File, f.Line, f.Column)
+			loc := fmt.Sprintf("%s:%d:%d", f.File, f.Line, f.Column)
+			fmt.Fprintf(w, "  %s %s  %s\n", sev, f.ID, c(ansiDim, loc))
 			fmt.Fprintf(w, "       %s\n", stripIDPrefix(f.Message, f.ID))
 			if f.FixHint != "" {
-				fmt.Fprintf(w, "       \u2192 %s\n", f.FixHint)
+				fmt.Fprintf(w, "       %s\n", c(ansiCyan, "→ "+f.FixHint))
 			}
 		}
 	}
 
 	fmt.Fprintln(w, "")
-	fmt.Fprintln(w, c(ansiCyan, "💡 Tip: Run 'kdoctor scan --html' for interactive web report or 'kdoctor scan --md' for Markdown."))
+	fmt.Fprintln(w, c(ansiDim, "Tip: --html (interactive report) · --md (Markdown) · --diff main (changed lines only)"))
 }
 
-func renderTopClusters(w io.Writer, byCluster map[string][]types.Finding, clusters []string, hasTty bool, c func(color, s string) string) {
+func renderTopClusters(w io.Writer, byCluster map[string][]types.Finding, clusters []string, c func(color, s string) string) {
 	if len(clusters) == 0 {
 		return
 	}
 	fmt.Fprintln(w, "\nTop clusters:")
-
-	// Ordenar por cantidad de issues (descendente)
-	sorted := make([]string, len(clusters))
-	copy(sorted, clusters)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		return len(byCluster[sorted[i]]) > len(byCluster[sorted[j]])
-	})
-
 	limit := 5
-	if len(sorted) < limit {
-		limit = len(sorted)
+	if len(clusters) < limit {
+		limit = len(clusters)
 	}
 	for i := 0; i < limit; i++ {
-		cl := sorted[i]
-		fmt.Fprintf(w, "  %d. [%s] %d issues\n", i+1, cl, len(byCluster[cl]))
+		cl := clusters[i]
+		errs := 0
+		for _, f := range byCluster[cl] {
+			if f.Severity == types.SeverityError {
+				errs++
+			}
+		}
+		extra := ""
+		if errs > 0 {
+			extra = " " + c(ansiRed, fmt.Sprintf("(%d errors)", errs))
+		}
+		fmt.Fprintf(w, "  %d. [%s] %d issues%s\n", i+1, cl, len(byCluster[cl]), extra)
+	}
+}
+
+func sortClustersByPriority(byCluster map[string][]types.Finding) []string {
+	clusters := make([]string, 0, len(byCluster))
+	for cl := range byCluster {
+		clusters = append(clusters, cl)
+	}
+	clusterScore := func(cl string) int {
+		weight := 0
+		for _, f := range byCluster[cl] {
+			switch f.Severity {
+			case types.SeverityError:
+				weight += 100
+			case types.SeverityWarning:
+				weight += 10
+			default:
+				weight++
+			}
+		}
+		return weight
+	}
+	sort.SliceStable(clusters, func(i, j int) bool {
+		si, sj := clusterScore(clusters[i]), clusterScore(clusters[j])
+		if si != sj {
+			return si > sj
+		}
+		if len(byCluster[clusters[i]]) != len(byCluster[clusters[j]]) {
+			return len(byCluster[clusters[i]]) > len(byCluster[clusters[j]])
+		}
+		return clusters[i] < clusters[j]
+	})
+	return clusters
+}
+
+func sortFindingsBySeverity(in []types.Finding) []types.Finding {
+	out := make([]types.Finding, len(in))
+	copy(out, in)
+	rank := func(s types.Severity) int {
+		switch s {
+		case types.SeverityError:
+			return 0
+		case types.SeverityWarning:
+			return 1
+		case types.SeverityInfo:
+			return 2
+		default:
+			return 3
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := rank(out[i].Severity), rank(out[j].Severity)
+		if ri != rj {
+			return ri < rj
+		}
+		if out[i].File != out[j].File {
+			return out[i].File < out[j].File
+		}
+		return out[i].Line < out[j].Line
+	})
+	return out
+}
+
+func renderBar(score int) string {
+	const width = 10
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	filled := (score + 5) / 10
+	if filled > width {
+		filled = width
+	}
+	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
+}
+
+func scoreLabel(score int) string {
+	switch {
+	case score >= 90:
+		return "Excellent"
+	case score >= 75:
+		return "Good"
+	case score >= 50:
+		return "Needs work"
+	default:
+		return "Critical"
 	}
 }
 
@@ -148,8 +266,6 @@ func pickSev(s types.Severity, hasTty bool) string {
 	return string(s)
 }
 
-// reset returns the ANSI reset sequence only when colours were actually
-// emitted.
 func reset(hasTty bool) string {
 	if !hasTty {
 		return ""
@@ -157,12 +273,16 @@ func reset(hasTty bool) string {
 	return ansiReset
 }
 
-// stripIDPrefix drops a leading "<id>: " from a message so the id is not
-// printed twice now that it has its own column. Native detectors build their
-// messages that way; detekt messages do not.
 func stripIDPrefix(message, id string) string {
 	if id == "" {
 		return message
 	}
 	return strings.TrimPrefix(message, id+": ")
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		return strings.TrimSpace(s[:i])
+	}
+	return strings.TrimSpace(s)
 }

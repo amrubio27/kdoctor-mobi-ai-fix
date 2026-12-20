@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { UploadCloud, FileJson } from 'lucide-react';
+import { UploadCloud, FileJson, Sparkles } from 'lucide-react';
 import type { KDoctorReport } from './types';
 import Dashboard from './components/Dashboard';
 
@@ -8,22 +8,38 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
+  const loadJson = (json: unknown) => {
+    const candidate = json as Partial<KDoctorReport> | null;
+    if (candidate && candidate.schemaVersion && typeof candidate.healthScore === 'number') {
+      setReport(candidate as KDoctorReport);
+      setError(null);
+      return;
+    }
+    setError('Invalid report format. Expected a JSON file produced by kdoctor scan --json.');
+  };
+
   const handleFileUpload = (file: File) => {
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
-        const json = JSON.parse(e.target?.result as string);
-        if (json.schemaVersion && json.healthScore !== undefined) {
-          setReport(json as KDoctorReport);
-          setError(null);
-        } else {
-          setError('Invalid file format. Please upload a valid kdoctor scan JSON report.');
-        }
-      } catch (err) {
+        loadJson(JSON.parse(e.target?.result as string));
+      } catch {
         setError('Failed to parse JSON file.');
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleLoadSample = async () => {
+    try {
+      const resp = await fetch('/sample-report.json');
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      loadJson(await resp.json());
+    } catch {
+      setError('Could not load sample-report.json.');
+    }
   };
 
   const onDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
@@ -49,13 +65,18 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-ink-950 flex flex-col items-center justify-center p-6 text-gray-200">
-      <div className="max-w-2xl w-full text-center mb-12">
-        <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-glow-cyan to-glow-green mb-4">
-          kdoctor Dashboard
+    <div className="min-h-screen bg-ink-950 flex flex-col items-center justify-center p-6 text-zinc-100">
+      <div className="max-w-xl w-full text-center mb-10">
+        <div className="inline-flex items-center gap-2 px-3 py-1 mb-5 text-xs font-mono text-ink-400 border border-ink-700 rounded-full bg-ink-900">
+          kdoctor · Kotlin / Android / KMP / CMP
+        </div>
+        <h1 className="text-3xl font-semibold tracking-tight text-white mb-3">
+          Code Health Dashboard
         </h1>
-        <p className="text-ink-400 text-lg">
-          Upload your <code className="bg-ink-800 px-2 py-1 rounded text-glow-cyan">kdoctor scan --json</code> output to view the Health Score, insights, and findings.
+        <p className="text-ink-400 text-sm leading-relaxed">
+          Drop the JSON output from{' '}
+          <code className="bg-ink-800 px-1.5 py-0.5 rounded font-mono text-zinc-200">kdoctor scan --json</code>{' '}
+          to inspect your Health Score, clusters, and prioritized findings.
         </p>
       </div>
 
@@ -63,17 +84,17 @@ function App() {
         onDrop={onDrop}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
-        className={`w-full max-w-xl p-12 border-2 border-dashed rounded-2xl transition-all duration-200 flex flex-col items-center justify-center cursor-pointer ${
+        className={`w-full max-w-lg p-10 border border-dashed rounded-xl transition-colors flex flex-col items-center justify-center cursor-pointer ${
           isDragging
-            ? 'border-glow-cyan bg-glow-cyan/5 shadow-[0_0_30px_rgba(33,230,255,0.15)]'
-            : 'border-ink-700 bg-ink-900/50 hover:border-glow-green/50 hover:bg-ink-800'
+            ? 'border-accent-emerald bg-accent-emerald/5'
+            : 'border-ink-700 bg-ink-900 hover:border-ink-600'
         }`}
         onClick={() => document.getElementById('file-upload')?.click()}
       >
-        <UploadCloud className={`w-16 h-16 mb-6 ${isDragging ? 'text-glow-cyan' : 'text-ink-400'}`} />
-        <h3 className="text-xl font-semibold mb-2">Drag & Drop your JSON report here</h3>
-        <p className="text-ink-500 mb-6">or click to browse from your computer</p>
-        
+        <UploadCloud className={`w-10 h-10 mb-4 ${isDragging ? 'text-accent-emerald' : 'text-ink-500'}`} />
+        <h2 className="text-base font-medium text-white mb-1">Drop report JSON here</h2>
+        <p className="text-ink-500 text-xs mb-6">or select a local file</p>
+
         <input
           id="file-upload"
           type="file"
@@ -85,16 +106,32 @@ function App() {
             }
           }}
         />
-        
-        <button className="flex items-center gap-2 bg-ink-800 hover:bg-ink-700 text-white px-6 py-3 rounded-lg font-medium transition-colors border border-ink-600">
-          <FileJson className="w-5 h-5" />
-          Select JSON File
-        </button>
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            className="flex items-center gap-2 bg-white hover:bg-zinc-200 text-ink-950 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
+            <FileJson className="w-4 h-4" />
+            Select JSON
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleLoadSample();
+            }}
+            className="flex items-center gap-2 bg-ink-800 hover:bg-ink-700 text-zinc-200 px-4 py-2 rounded-lg text-sm font-medium border border-ink-700 transition-colors"
+          >
+            <Sparkles className="w-4 h-4" />
+            Load Sample Report
+          </button>
+        </div>
       </div>
 
       {error && (
-        <div className="mt-6 p-4 bg-glow-red/10 border border-glow-red/30 rounded-lg text-glow-red flex items-center gap-3">
-          <span className="font-semibold">Error:</span> {error}
+        <div className="mt-5 max-w-lg w-full p-3 bg-accent-rose/10 border border-accent-rose/30 rounded-lg text-accent-rose text-sm">
+          {error}
         </div>
       )}
     </div>

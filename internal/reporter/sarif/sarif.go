@@ -22,8 +22,9 @@ type log struct {
 }
 
 type run struct {
-	Tool    tool     `json:"tool"`
-	Results []result `json:"results"`
+	Tool       tool           `json:"tool"`
+	Results    []result       `json:"results"`
+	Properties map[string]any `json:"properties,omitempty"`
 }
 
 type tool struct {
@@ -127,13 +128,27 @@ func buildRun(r types.Report) run {
 			}},
 		})
 	}
+	props := map[string]any{
+		"healthScore": r.HealthScore,
+	}
+	if r.Degraded {
+		props["degraded"] = true
+		if r.DegradedReason != "" {
+			props["degradedReason"] = r.DegradedReason
+		}
+	}
+	if r.RulesTotal > 0 {
+		props["rulesEvaluated"] = r.RulesEvaluated
+		props["rulesTotal"] = r.RulesTotal
+	}
 	return run{
 		Tool: tool{Driver: driver{
 			Name:           "kdoctor",
 			InformationURI: "https://github.com/amrubio27/kdoctor-mobi-ai-fix",
 			Rules:          rules,
 		}},
-		Results: results,
+		Results:    results,
+		Properties: props,
 	}
 }
 

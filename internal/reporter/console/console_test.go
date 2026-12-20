@@ -91,3 +91,21 @@ func TestRenderReportWithTTYEmitsColour(t *testing.T) {
 		t.Fatal("expected ANSI colour when a TTY is reported")
 	}
 }
+
+func TestRenderReportDegradedNeverClaimsClean(t *testing.T) {
+	var buf strings.Builder
+	RenderReport(types.Report{
+		HealthScore:    100,
+		Degraded:       true,
+		DegradedReason: "detekt unavailable",
+		RulesEvaluated: 31,
+		RulesTotal:     75,
+	}, &buf, false)
+	out := buf.String()
+	if strings.Contains(out, "✓ No issues found.") {
+		t.Fatalf("degraded report must never claim clean: %s", out)
+	}
+	if !strings.Contains(out, "Partial scan") {
+		t.Fatalf("expected partial scan banner: %s", out)
+	}
+}

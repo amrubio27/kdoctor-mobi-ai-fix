@@ -110,3 +110,16 @@ func TestRenderHTMLWithNoFindings(t *testing.T) {
 		t.Error("no findings means no cluster filter row")
 	}
 }
+
+func TestRenderHTMLDegradedBanner(t *testing.T) {
+	out := render(t, types.Report{
+		HealthScore:    100,
+		Degraded:       true,
+		DegradedReason: "detekt failed",
+		RulesEvaluated: 31,
+		RulesTotal:     75,
+	})
+	if !strings.Contains(out, "Partial scan:") || !strings.Contains(out, "31 of 75") {
+		t.Errorf("expected degraded banner in HTML report")
+	}
+}

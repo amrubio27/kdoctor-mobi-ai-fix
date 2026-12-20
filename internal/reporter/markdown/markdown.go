@@ -46,7 +46,18 @@ func writeHeader(b *strings.Builder, r types.Report) {
 	b.WriteString(fmt.Sprintf("- **Health Score:** %d/100\n", r.HealthScore))
 	b.WriteString(fmt.Sprintf("- **Project Type:** %s\n", r.ProjectType))
 	b.WriteString(fmt.Sprintf("- **Schema Version:** %s\n", r.SchemaVersion))
+	if r.RulesTotal > 0 {
+		b.WriteString(fmt.Sprintf("- **Rules Evaluated:** %d/%d\n", r.RulesEvaluated, r.RulesTotal))
+	}
 	b.WriteString("\n")
+	if r.Degraded {
+		b.WriteString("> [!WARNING]\n")
+		b.WriteString(fmt.Sprintf("> **Partial scan:** %d of %d active rules were evaluated.", r.RulesEvaluated, r.RulesTotal))
+		if r.DegradedReason != "" {
+			b.WriteString(fmt.Sprintf(" Reason: %s", strings.ReplaceAll(r.DegradedReason, "\n", " ")))
+		}
+		b.WriteString("\n\n")
+	}
 }
 
 func writeSummary(b *strings.Builder, r types.Report) {
@@ -84,6 +95,10 @@ func writeFindings(b *strings.Builder, r types.Report) {
 
 	clusters := groupByCluster(r.Findings)
 	if len(clusters) == 0 {
+		if r.Degraded {
+			b.WriteString(fmt.Sprintf("_No issues found in %d evaluated rules (%d skipped — partial scan)._\n\n", r.RulesEvaluated, r.RulesTotal-r.RulesEvaluated))
+			return
+		}
 		b.WriteString("_No issues found._\n\n")
 		return
 	}

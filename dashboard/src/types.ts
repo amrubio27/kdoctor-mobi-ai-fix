@@ -22,6 +22,10 @@ export interface KDoctorReport {
   schemaVersion: string;
   projectType: string;
   healthScore: number;
+  degraded?: boolean;
+  degradedReason?: string;
+  rulesEvaluated?: number;
+  rulesTotal?: number;
   summary: Summary;
   findings: Finding[];
 }

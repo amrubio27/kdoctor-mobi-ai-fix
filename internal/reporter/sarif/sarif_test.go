@@ -129,3 +129,25 @@ func TestEveryResultRuleIDIsDeclared(t *testing.T) {
 		}
 	}
 }
+
+func TestSARIFRunPropertiesIncludeDegraded(t *testing.T) {
+	var buf strings.Builder
+	err := Write(types.Report{
+		HealthScore:    100,
+		Degraded:       true,
+		DegradedReason: "detekt missing",
+		RulesEvaluated: 31,
+		RulesTotal:     75,
+	}, &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed log
+	if err := json.Unmarshal([]byte(buf.String()), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	props := parsed.Runs[0].Properties
+	if props["degraded"] != true {
+		t.Fatalf("expected properties.degraded=true, got %+v", props)
+	}
+}

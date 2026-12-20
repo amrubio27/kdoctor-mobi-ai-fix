@@ -127,3 +127,26 @@ func TestSeverityBreakdown(t *testing.T) {
 		t.Fatalf("want %q, got %q", want, got)
 	}
 }
+
+func TestWriteDegradedReport(t *testing.T) {
+	var buf bytes.Buffer
+	err := Write(types.Report{
+		SchemaVersion:  "3",
+		ProjectType:    "cmp",
+		HealthScore:    100,
+		Degraded:       true,
+		DegradedReason: "detekt unavailable",
+		RulesEvaluated: 31,
+		RulesTotal:     75,
+	}, &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Partial scan") {
+		t.Fatalf("expected partial scan warning: %s", out)
+	}
+	if strings.Contains(out, "_No issues found._") {
+		t.Fatalf("degraded markdown report must not claim no issues: %s", out)
+	}
+}
