@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/amrubio27/kdoctor-mobi-ai-fix/internal/core/rules"
 )
 
 // TestCatalogConvergence es el guardrail contra drift entre CatalogRules
@@ -122,33 +124,15 @@ func TestGeneratedCatalogMatchesSource(t *testing.T) {
 func TestLiveRulesHaveDetektMapping(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join("..", "..", "rules", "metadata.json"))
 	data, _ := os.ReadFile(files[0])
-	var rules []map[string]any
-	_ = json.Unmarshal(data, &rules)
+	var catalog []map[string]any
+	_ = json.Unmarshal(data, &catalog)
 
-	nativeGoRules := map[string]bool{
-		"compose-missing-key":                  true,
-		"coroutine-dispatchers-hardcoded":      true,
-		"sec-log-pii":                          true,
-		"sec-webview-javascript-enabled":       true,
-		"compose-heavy-composable":             true,
-		"compose-graphics-layer":               true,
-		"arch-presentation-depends-on-data":    true,
-		"arch-usecase-multiple-public-methods": true,
-		"arch-viewmodel-contract":              true,
-		"arch-usecase-contract":                true,
-		"arch-misplaced-domain-logic":          true,
-		"arch-misplaced-data-logic":            true,
-		"arch-model-mapping-leak":              true,
-		"error-handling-layer-mapping":         true,
-		"arch-viewmodel-mvi-suggestion":        true,
-		"compose-recomposition-optimizer":      true,
-		"ui-hardcoded-strings":                 true,
-		"testability-direct-instantiation":     true,
-		"arch-udf-sealed-events":               true,
-		"arch-repository-impl-interface":       true,
+	nativeGoRules := make(map[string]bool)
+	for _, id := range rules.RegisteredIDs() {
+		nativeGoRules[id] = true
 	}
 
-	for _, r := range rules {
+	for _, r := range catalog {
 		if r["status"] == "live" {
 			id, _ := r["id"].(string)
 			if nativeGoRules[id] {

@@ -41,7 +41,7 @@ type Rule struct {
 var CatalogRules = []Rule{
 	// 5.1 Compose Performance (12)
 	{ID: "compose-missing-key", Cluster: "compose-performance", Severity: "error", Status: "live", FixHint: "Define a unique key for each item in the list using the key parameter."},
-	{ID: "compose-unstable-params", Cluster: "compose-performance", Severity: "error", DetektRule: "Compose:UnstableCollections", Status: "live", FixHint: "Annotate UI State data classes with @Immutable/@Stable or use ImmutableList to avoid unnecessary recompositions under K2 compiler."},
+	{ID: "compose-unstable-params", Cluster: "compose-performance", Severity: "error", DetektRule: "Compose:UnstableCollections", Status: "live", FixHint: "Under Strong Skipping (default since Kotlin 2.0.20), unstable parameters compare by identity (===), so new instances still prevent skipping. Prefer ImmutableList or @Immutable/@Stable state models for structural equality."},
 	{ID: "compose-derived-state-missing", Cluster: "compose-performance", Severity: "warning", Status: "planned"},
 	{ID: "compose-lambda-recomposition", Cluster: "compose-performance", Severity: "warning", Status: "planned"},
 	{ID: "compose-heavy-composable", Cluster: "compose-performance", Severity: "info", Status: "live", FixHint: "Modularize large Composable functions (>80 lines) into smaller reusable UI components."},
@@ -62,8 +62,8 @@ var CatalogRules = []Rule{
 	{ID: "coroutine-flow-buffer-missing", Cluster: "coroutines", Severity: "warning", Status: "planned"},
 	{ID: "coroutine-sharedflow-replay", Cluster: "coroutines", Severity: "info", Status: "planned"},
 	// 5.3 Lifecycle (6)
-	{ID: "lifecycle-context-leak", Cluster: "lifecycle", Severity: "error", Status: "planned"},
-	{ID: "lifecycle-collect-as-state-missing", Cluster: "lifecycle", Severity: "error", Status: "planned", FixHint: "Replace collectAsState() with collectAsStateWithLifecycle() or repeatOnLifecycle to prevent background state leaks."},
+	{ID: "lifecycle-context-leak", Cluster: "lifecycle", Severity: "error", Status: "live", FixHint: "Do not hold Context, Activity, or View references in a ViewModel. Use Application context or abstract platform dependencies behind a repository."},
+	{ID: "lifecycle-collect-as-state-missing", Cluster: "lifecycle", Severity: "error", Status: "live", FixHint: "Replace collectAsState() with collectAsStateWithLifecycle() (androidx.lifecycle.compose / org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose in CMP) to avoid collecting Flow emissions in the background."},
 	{ID: "lifecycle-collect-lifecycle-aware", Cluster: "lifecycle", Severity: "warning", Status: "planned"},
 	{ID: "lifecycle-ondestroy-listener", Cluster: "lifecycle", Severity: "warning", Status: "planned"},
 	{ID: "lifecycle-job-not-cancelled", Cluster: "lifecycle", Severity: "error", Status: "planned"},
@@ -71,9 +71,9 @@ var CatalogRules = []Rule{
 	// 5.4 Memory (5)
 	{ID: "mem-bitmap-no-pool", Cluster: "memory", Severity: "warning", Status: "planned"},
 	{ID: "mem-context-receiver-leak", Cluster: "memory", Severity: "error", Status: "planned"},
-	{ID: "mem-static-context", Cluster: "memory", Severity: "error", Status: "planned"},
+	{ID: "mem-static-context", Cluster: "memory", Severity: "error", Status: "live", FixHint: "Do not store Context, Activity, or View references in an object or companion object; inject Application context or pass it only where needed."},
 	{ID: "mem-handler-leak", Cluster: "memory", Severity: "warning", Status: "planned"},
-	{ID: "mem-coroutine-job-leak", Cluster: "memory", Severity: "error", Status: "planned"},
+	{ID: "mem-coroutine-job-leak", Cluster: "memory", Severity: "error", Status: "live", FixHint: "Avoid creating an unmanaged CoroutineScope inside Compose UI. Use rememberCoroutineScope() or LaunchedEffect so jobs cancel when leaving composition."},
 	// 5.5 Architecture (10)
 	// InvalidPackageDeclaration checks that a file sits in the folder its package
 	// declares. It was mapped to arch-internal-in-public-api, which is about
@@ -93,7 +93,7 @@ var CatalogRules = []Rule{
 	{ID: "arch-package-cycles-kmp", Cluster: "architecture", Severity: "error", Status: "planned"},
 	{ID: "arch-presentation-depends-on-data", Cluster: "architecture", Severity: "error", Status: "live", FixHint: "Presentation layer (@Composable/ViewModel) must not depend on Data layer (data.*, DataSource, DAO, Api, RepositoryImpl). Access data through UseCases or Repository interfaces."},
 	// 5.6 Accessibility (5)
-	{ID: "a11y-content-description", Cluster: "accessibility", Severity: "error", Status: "planned"},
+	{ID: "a11y-content-description", Cluster: "accessibility", Severity: "warning", Status: "live", FixHint: "Pass an explicit contentDescription parameter to Image() and Icon() (localized stringResource, or null if purely decorative)."},
 	{ID: "a11y-click-target-size", Cluster: "accessibility", Severity: "warning", Status: "planned"},
 	{ID: "a11y-merged-clickable", Cluster: "accessibility", Severity: "info", Status: "planned"},
 	{ID: "a11y-talkback-label-missing", Cluster: "accessibility", Severity: "warning", Status: "planned"},
@@ -117,9 +117,9 @@ var CatalogRules = []Rule{
 	{ID: "sec-deeplink-no-validation", Cluster: "security", Severity: "warning", Status: "planned"},
 	{ID: "sec-fragment-injection", Cluster: "security", Severity: "error", Status: "planned"},
 	// 5.9 KMP / CMP (4)
-	{ID: "kmp-platform-api-leak", Cluster: "kmp", Severity: "error", Status: "planned"},
+	{ID: "kmp-platform-api-leak", Cluster: "kmp", Severity: "error", Status: "live", FixHint: "Remove Android/JVM-only imports from commonMain. Use expect/actual declarations or multiplatform libraries (e.g. kotlinx-io, kotlinx-datetime, Ktor)."},
 	{ID: "kmp-expect-actual-violation", Cluster: "kmp", Severity: "error", Status: "planned"},
-	{ID: "kmp-coroutines-supervisor-in-common", Cluster: "kmp", Severity: "warning", Status: "planned"},
+	{ID: "kmp-coroutines-supervisor-in-common", Cluster: "kmp", Severity: "warning", Status: "live", FixHint: "Include SupervisorJob() when constructing a CoroutineScope in commonMain so one child failure does not cancel sibling coroutines."},
 	{ID: "kmp-compose-multiplatform-stable-required", Cluster: "kmp", Severity: "warning", Status: "planned"},
 	// 5.10 Dead code (4)
 	// dead-unused-import: detekt 1.23.x usa `UnusedImports` (plural) en
@@ -158,15 +158,15 @@ var CatalogRules = []Rule{
 	{ID: "formatting-newline-at-eof", Cluster: "formatting", Severity: "info", DetektRule: "NewLineAtEndOfFile", Status: "live", FixHint: "Add a trailing newline at EOF."},
 	{ID: "formatting-max-line-length", Cluster: "formatting", Severity: "warning", DetektRule: "MaxLineLength", Status: "live", FixHint: "Break the line below 120 chars (default detekt threshold)."},
 	// Phase 2 Expansion (12)
-	{ID: "compose-derived-state-unremembered", Cluster: "compose-performance", Severity: "error", Status: "planned", FixHint: "Wrap derivedStateOf { ... } inside remember { ... } to prevent recalculation on every recomposition."},
+	{ID: "compose-derived-state-unremembered", Cluster: "compose-performance", Severity: "error", Status: "live", FixHint: "Wrap derivedStateOf { ... } inside remember { ... } to prevent recalculation on every recomposition."},
 	{ID: "compose-unstable-collection-params", Cluster: "compose-performance", Severity: "warning", Status: "planned", FixHint: "Replace standard Kotlin List/Set/Map with ImmutableList or annotate UI state with @Immutable."},
-	{ID: "compose-launcheffect-unit-key", Cluster: "compose-performance", Severity: "warning", Status: "planned", FixHint: "Avoid LaunchedEffect(Unit) for dynamic data loads; bind the key to state or viewmodel events."},
+	{ID: "compose-launcheffect-unit-key", Cluster: "compose-performance", Severity: "warning", Status: "live", FixHint: "Avoid LaunchedEffect(Unit/true) for dynamic data loads; bind the key to state or IDs that should restart the effect."},
 	{ID: "compose-multiple-emitters-in-composable", Cluster: "compose-performance", Severity: "error", DetektRule: "Compose:MultipleEmitters", Status: "live", FixHint: "A Composable should emit only one main UI node tree to preserve layout hierarchy integrity."},
-	{ID: "coroutine-naked-try-catch-in-flow", Cluster: "coroutines", Severity: "warning", Status: "planned", FixHint: "Replace try-catch around Flow operators with the idiomatic .catch { ... } operator."},
+	{ID: "coroutine-naked-try-catch-in-flow", Cluster: "coroutines", Severity: "warning", Status: "live", FixHint: "Replace try-catch around emit() inside flow { } with the idiomatic .catch { ... } operator to preserve exception transparency."},
 	{ID: "coroutine-suspend-fun-naming", Cluster: "coroutines", Severity: "info", DetektRule: "SuspendFunNaming", Status: "live", FixHint: "Suspend functions should be named clearly (e.g. fetchUserData) without Async suffix."},
 	{ID: "coroutine-exception-handler-missing", Cluster: "coroutines", Severity: "warning", Status: "planned", FixHint: "CoroutineScope launches without SupervisorJob or CoroutineExceptionHandler can crash parent job."},
 	{ID: "arch-usecase-multiple-public-methods", Cluster: "architecture", Severity: "warning", Status: "live", FixHint: "UseCase classes should have a single public operator fun invoke(...) or execute() method."},
-	{ID: "kmp-expect-actual-mutable-state", Cluster: "kmp", Severity: "warning", Status: "planned", FixHint: "Expect declarations in commonMain should avoid exposing mutable platform-specific state directly."},
+	{ID: "kmp-expect-actual-mutable-state", Cluster: "kmp", Severity: "warning", Status: "live", FixHint: "Expect declarations in commonMain should avoid exposing mutable platform-specific state directly. Expose an immutable StateFlow or factory instead."},
 	{ID: "dead-commented-code", Cluster: "dead-code", Severity: "info", DetektRule: "CommentOverPrivateFunction", Status: "live", FixHint: "Remove commented-out code blocks to improve codebase readability."},
 	{ID: "arch-viewmodel-contract", Cluster: "architecture", Severity: "warning", Status: "live", FixHint: "ViewModels must receive UseCases. Repositories (interfaces) are allowed ONLY for passthrough UseCases without extra business logic."},
 	{ID: "arch-usecase-contract", Cluster: "architecture", Severity: "warning", Status: "live", FixHint: "UseCases must depend only on domain Repository interfaces and expose a single execution method (operator fun invoke / execute)."},
@@ -175,7 +175,7 @@ var CatalogRules = []Rule{
 	{ID: "arch-model-mapping-leak", Cluster: "architecture", Severity: "warning", Status: "live", FixHint: "Do not leak Data DTOs/Entities to Domain/UI. Use Mappers to transform Data -> Domain -> UiModel."},
 	{ID: "error-handling-layer-mapping", Cluster: "error-handling", Severity: "warning", Status: "live", FixHint: "Catch specific Data exceptions (Network/DB), map them to Domain Result/Exception, and expose explicit UiState.Error for presentation."},
 	{ID: "arch-viewmodel-mvi-suggestion", Cluster: "architecture", Severity: "info", Status: "live", FixHint: "Managing multiple disjoint StateFlows increases complexity. Consider MVI architecture (_uiState.update { ... } with a unified UiState data class)."},
-	{ID: "compose-recomposition-optimizer", Cluster: "compose-performance", Severity: "warning", Status: "live", FixHint: "Prevent unnecessary recompositions: break down large Composables (>80 lines), use lambda modifiers/graphicsLayer, and annotate state with @Immutable."},
+	{ID: "compose-recomposition-optimizer", Cluster: "compose-performance", Severity: "warning", Status: "live", FixHint: "Prevent unnecessary recompositions: even with Strong Skipping (default since Kotlin 2.0.20), unstable parameters compare by identity (===). Use ImmutableList/@Immutable, lambda modifiers/graphicsLayer, and keep Composables focused."},
 	{ID: "ui-hardcoded-strings", Cluster: "clean-code", Severity: "info", Status: "live", FixHint: "Extract hardcoded UI text to stringResource(R.string...) for localization, testing, and reuse."},
 	{ID: "testability-direct-instantiation", Cluster: "testing", Severity: "error", Status: "live", FixHint: "Inject dependencies through constructors (Hilt/Koin/Manual DI) instead of instantiating concrete RepositoryImpl or Services directly."},
 	{ID: "arch-udf-sealed-events", Cluster: "architecture", Severity: "warning", Status: "live", FixHint: "Use a sealed interface (UiEvent/UiAction) to handle UI actions cleanly in a Unidirectional Data Flow."},
